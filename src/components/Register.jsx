@@ -26,6 +26,7 @@ export default function Register({projectId,token}){
  const [data,set]=useState(null),[error,fail]=useState(''),[busy,lock]=useState(false)
  const [filter,change]=useState('All'),[query,search]=useState(''),[disc,discipline]=useState(''),[pack,bundle]=useState(''),[state,status]=useState('')
  const [mode,open]=useState(''),[id,select]=useState(''),[folder,choose]=useState(''),[tab,page]=useState('Progress')
+ const [confirmed,confirm]=useState(null)
  const [version,pick]=useState(0)
  const [batch,preview]=useState([]),[note,comment]=useState('')
  const url=API+'/projects/'+projectId+'/team-access/documents'
@@ -48,7 +49,7 @@ export default function Register({projectId,token}){
   finally{if(!signal?.aborted)lock(false)}
  }
  useEffect(()=>{const ac=new AbortController();send(null,ac.signal);return()=>ac.abort()},[url,token])
- const close=()=>{if(!busy){open('');fail('');preview([]);comment('')}}
+ const close=()=>{if(!busy){confirm(null);open('');fail('');preview([]);comment('')}}
  const warning=error&&<p className="dr-alert" role="alert">{error}</p>
  if(!data)return <div className="dr">{warning||'Loading register…'}{error&&<button onClick={()=>send()}>Retry</button>}</div>
  const {items,folders,email,files,kinds}=data
@@ -131,21 +132,24 @@ export default function Register({projectId,token}){
  {current.actions.includes('Submit for review')&&<p>A reviewer and a current output are required for review.</p>}
  {current.status==='Reviewed'&&<p>Review complete. Open Revisions to issue the reviewed sheet.</p>}
  {current.status==='Issued'&&<p>Issued {current.issues.at(-1).label} · Locked. Start the next revision to publish a new version.</p>}
- {unresolved>0&&<p className="dr-alert">{unresolved} open comments on v{latest.version}. Resolve them in Markups before completing review.</p>}
+ {unresolved>0&&<p className="dr-alert">{unresolved} open {unresolved===1?'comment':'comments'} on v{latest.version}. Resolve them in Markups before completing review.</p>}
  {current.actions.length>0&&<><label>Note<input value={note} maxLength={500} placeholder="Required when requesting changes" onChange={e=>comment(e.target.value)}/></label>
  <footer>{current.actions.map(op=><button className={op==='Request changes'?'':'dr-blue'} disabled={busy||op==='Complete review'&&unresolved>0||op==='Request changes'&&!note.trim()||op==='Submit for review'&&(!current.reviewer||!current.publications?.length&&!current.links.some(l=>l.kind==='Output'&&l.version&&l.version===l.latest))} key={op} onClick={()=>run(op,{note})}>{op}</button>)}</footer></>}</>}
  {tab==='Markups'&&active&&current.downloadable&&<Redlines key={active.version} row={current} pub={active} busy={busy} run={run} url={url} token={token}/>}
  {tab==='Markups'&&!current.downloadable&&<p>Download permission is required for PDF review.</p>}
  {tab==='Revisions'&&<>
- {current.status==='Reviewed'&&current.issuer&&pdf&&current.reviewedRun===latest.run&&<form onSubmit={e=>{
+ {current.status==='Reviewed'&&current.issuer&&pdf&&current.reviewedRun===latest.run&&<form onChange={()=>confirm(null)} onSubmit={e=>{
    e.preventDefault()
    const {label,purpose}=Object.fromEntries(new FormData(e.currentTarget))
-   if(window.confirm('Issue '+current.code+' · '+label.toUpperCase()+' for '+purpose+'? This locks v'+latest.version+' in the register.'))run('issue',{label,purpose,version:latest.version,sum:pdf.sum})
+   confirm({label:label.trim().toUpperCase(),purpose:purpose.trim(),id,revision:current.revision})
  }}>
  <h3>Issue reviewed sheet · v{latest.version}</h3><p>Locks the reviewed files and records the issuer. No external distribution.</p>
  <label>Revision code<input name="label" required maxLength={24} pattern="[A-Za-z0-9][A-Za-z0-9._\-]*" placeholder="P01"/></label>
  <label>Purpose<input name="purpose" required maxLength={140} placeholder="For coordination"/></label>
- <button className="dr-blue" disabled={busy||unresolved>0}>Issue revision</button></form>}
+ <button className="dr-blue" disabled={busy||unresolved>0}>Review issue</button></form>}
+ {confirmed?.id===id&&confirmed.revision===current.revision&&current.status==='Reviewed'&&<article className="dr-alert">
+ <strong>Lock {current.code} · v{latest.version} as {confirmed.label}?</strong><p>{confirmed.purpose} · The issued record cannot be edited.</p>
+ <button disabled={busy} onClick={()=>confirm(null)}>Cancel</button> <button className="dr-blue" disabled={busy} onClick={()=>{run('issue',{label:confirmed.label,purpose:confirmed.purpose,version:latest.version,sum:pdf.sum});confirm(null)}}>Issue revision</button></article>}
  {!current.issues?.length&&<p>No revisions issued yet.</p>}
  {[...(current.issues||[])].reverse().map(i=><article key={i.label}><strong>{i.label} · {i.code} · {i.title}</strong>
  <p>{i.note} · Publisher v{i.version} · Model #{i.model}</p><p>Reviewed by {i.reviewer}</p><small>Issued by {i.email} · {new Date(i.at).toLocaleString()}</small>
