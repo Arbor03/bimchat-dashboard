@@ -5,7 +5,7 @@ import './Redlines.css'
 function Overlay({m,n,ratio}){
  const x=m.x*1000,y=m.y*ratio,w=m.w*1000,h=m.h*ratio
  const a=m.left?x+w:x,b=m.up?y+h:y,c=m.left?x:x+w,d=m.up?y:y+h
- const color=m.resolved?'#08785e':'#c72e3b'
+ const color=m.resolved?'#08785e':m.visibility==='Personal'?'#7042c6':m.blocking?'#c72e3b':'#0758aa'
  let path='M'+x+' '+y
  for(const [dx,dy] of [[w,0],[0,h],[-w,0],[0,-h]]){
   const k=Math.max(1,Math.round(Math.hypot(dx,dy)/20))
@@ -14,7 +14,7 @@ function Overlay({m,n,ratio}){
  const arrow=m.shape==='Arrow',cx=Math.max(12,Math.min(988,arrow?a:x)),cy=Math.max(12,Math.min(ratio-12,arrow?b:y))
  return <svg aria-label={(m.shape||'Box')+' '+n} className="rl-overlay" viewBox={'0 0 1000 '+ratio} preserveAspectRatio="none">
  <g stroke={color} strokeWidth="2.4" fill="none" strokeDasharray={m.id?'':'5 3'}>
- {arrow?<><line x1={a} y1={b} x2={c} y2={d}/><path transform={'translate('+c+' '+d+') rotate('+Math.atan2(d-b,c-a)*180/Math.PI+')'} d="M0 0 L-14 -6 L-11 0 L-14 6 Z" fill={color}/></>:m.shape==='Cloud'?<path d={path+' Z'}/>:<rect x={x} y={y} width={w} height={h} fill={color} fillOpacity=".08"/>}
+ {m.shape==='Freehand'?<polyline points={m.points.map(([x,y])=>[x*1000,y*ratio].join(',')).join(' ')}/>:m.shape==='Text'?<text x={x+14} y={y+6} fontSize="16" stroke="none" fill={color}>{m.note||'Text'}</text>:arrow?<><line x1={a} y1={b} x2={c} y2={d}/><path transform={'translate('+c+' '+d+') rotate('+Math.atan2(d-b,c-a)*180/Math.PI+')'} d="M0 0 L-14 -6 L-11 0 L-14 6 Z" fill={color}/></>:m.shape==='Cloud'?<path d={path+' Z'}/>:<rect x={x} y={y} width={w} height={h} fill={color} fillOpacity=".08"/>}
  </g><circle cx={cx} cy={cy} r="11" fill={color}/><text x={cx} y={cy+4} fontSize="12" fontWeight="bold" textAnchor="middle" fill="white">{n}</text></svg>
 }
 export default function Redlines({row,pub,busy,send,run,url,token}){
@@ -22,7 +22,8 @@ export default function Redlines({row,pub,busy,send,run,url,token}){
  const canvas=useRef(),anchor=useRef(),[box,draw]=useState(null),[note,type]=useState(''),[state,set]=useState('Loading PDF…'),[zoom,scale]=useState(1)
  const file=pub.entries.find(x=>x.ext==='pdf'),version=pub.version,sum=file.sum
  const marks=(row.marks||[]).filter(m=>m.version===version&&m.sum===sum)
- const edit=row.actions.includes('Complete review')&&version===row.publications.length
+ const [visibility,scope]=useState('Shared'),[blocking,block]=useState(false),[hidden,hide]=useState(false),[details,update]=useState({}),ink=useRef([])
+ const edit=row.annotate&&version===row.publications.length
  useEffect(()=>{
   const controller=new AbortController(),signal=controller.signal
   let task,render
@@ -56,34 +57,62 @@ export default function Redlines({row,pub,busy,send,run,url,token}){
  function drag(e){
   if(!anchor.current)return
   const [a,b]=anchor.current,[x,y]=pos(e)
+  if(shape==='Freehand'){
+   let points=ink.current
+   if(points.length<256)points.push([x,y])
+   const xs=points.map(p=>p[0]),ys=points.map(p=>p[1]),l=Math.min(...xs),t=Math.min(...ys)
+   draw({shape,points:[...points],x:l,y:t,w:Math.max(...xs)-l,h:Math.max(...ys)-t});return
+  }
   draw({shape,left:x<a,up:y<b,x:Math.min(a,x),y:Math.min(b,y),w:Math.abs(x-a),h:Math.abs(y-b)})
  }
  function finish(e){
   if(!anchor.current)return
   const [x,y]=pos(e),[a,b]=anchor.current
-  if(shape==='Arrow'){if(Math.hypot(x-a,y-b)<.01)draw(null);else drag(e)}
+  if(shape==='Arrow'||shape==='Freehand'){if(Math.hypot(x-a,y-b)<.01)draw(null);else drag(e)}
   else if(Math.abs(x-a)<.005||Math.abs(y-b)<.005)draw({shape,x:Math.max(0,Math.min(.9,x-.05)),y:Math.max(0,Math.min(.92,y-.04)),w:.1,h:.08})
   else drag(e)
   anchor.current=null
  }
  return <div className="rl">
  <div><header><strong>Sheet v{version} · {marks.filter(m=>!m.resolved).length} open</strong>
- <button onClick={()=>scale(zoom===1?2:1)}>{zoom===1?'Zoom in':'Fit sheet'}</button></header>
+ <button onClick={()=>hide(!hidden)}>{hidden?'Show comments':'Hide comments'}</button><button onClick={()=>scale(zoom===1?2:1)}>{zoom===1?'Zoom in':'Fit sheet'}</button></header>
  {state&&<p role="status">{state}</p>}
  <div className="rl-scroll"><div className="rl-page" style={{width:zoom*100+'%',visibility:state?'hidden':'visible',cursor:edit?'crosshair':'default',touchAction:edit?'none':'auto'}}
- onPointerDown={e=>{if(edit&&!busy&&!state&&e.button===0){e.currentTarget.setPointerCapture(e.pointerId);anchor.current=pos(e);draw(null)}}}
+ onPointerDown={e=>{if(edit&&!busy&&!state&&e.button===0){e.currentTarget.setPointerCapture(e.pointerId);anchor.current=pos(e);ink.current=[anchor.current];draw(null)}}}
  onPointerMove={drag} onPointerUp={finish} onPointerCancel={()=>{anchor.current=null;draw(null)}}>
  <canvas aria-label={'Sheet '+row.code} ref={canvas}/>
- {[...marks,...(box?[box]:[])].map((m,i)=><Overlay key={m.id||'draft'} m={m} n={i+1} ratio={ratio}/>)}
+ {!hidden&&[...marks,...(box?[box]:[])].map((m,i)=><Overlay key={m.id||'draft'} m={m} n={i+1} ratio={ratio}/>)}
  </div></div></div>
  <div className="rl-notes"><strong>Graphic comments</strong>
- {edit&&<><div className="dr-line">{['Box','Arrow','Cloud'].map(s=><button key={s} aria-pressed={shape===s} className={shape===s?'dr-blue':''} onClick={()=>{tool(s);draw(null)}}>{s}</button>)}</div>
+ {edit&&<><div className="dr-line">{['Box','Arrow','Cloud','Text','Freehand'].map(s=><button key={s} aria-pressed={shape===s} className={shape===s?'dr-blue':''} onClick={()=>{hide(false);tool(s);draw(null)}}>{s}</button>)}</div>
  <p>{shape==='Arrow'?'Drag from the note to the point of interest.':'Click or drag on the sheet to mark an area.'}</p>
+ <div className="dr-line"><select aria-label="Visibility" value={visibility} onChange={e=>{scope(e.target.value);block(false)}}><option>Shared</option><option>Personal</option></select>
+ {row.controller&&visibility==='Shared'?<select aria-label="Review impact" value={String(blocking)} onChange={e=>block(e.target.value==='true')}><option value="false">Non-blocking</option><option value="true">Blocking</option></select>:<small>Non-blocking</small>}</div>
+ <details><summary>Assignment &amp; priority</summary>{['assignee','due','category','priority'].filter(k=>visibility==='Shared'||k!=='assignee').map(k=><label key={k}>{k}{k==='priority'?<select onChange={e=>update({...details,priority:e.target.value})}><option>Normal</option><option>Low</option><option>High</option></select>:<input type={k==='due'?'date':'text'} placeholder={k==='assignee'?'Member email':''} value={details[k]||''} onChange={e=>update({...details,[k]:e.target.value})}/>}</label>)}</details>
  <label>Comment<input value={note} maxLength={500} onChange={e=>type(e.target.value)} placeholder="Describe the marked area"/></label>
- <button className="dr-blue" disabled={busy||!box||!note.trim()} onClick={async()=>{if(await run('mark',{version,sum,...box,note})){draw(null);type('')}}}>Add comment</button></>}
+ <button className="dr-blue" disabled={busy||!box||!note.trim()} onClick={async()=>{if(await run('mark',{version,sum,...box,note,...details,assignee:visibility==="Shared"?details.assignee:"",visibility,blocking})){draw(null);type('');block(false)}}}>Add comment</button></>}
+ {pub.clouds?.map(c=><p key={c.uid}>Revit revision cloud · {c.label}</p>)}
  {!marks.length&&<p>No comments yet.</p>}
- {marks.map((m,i)=><article key={m.id}><b>#{i+1} · {m.shape||'Box'} · {m.resolved?'Resolved':'Open'}</b><p>{m.note}</p><small>{m.email} · {new Date(m.at).toLocaleString()}</small>
- {m.resolved?<><p>{m.resolved.note}</p><small>{m.resolved.email} · {new Date(m.resolved.at).toLocaleString()}</small></>:edit&&<form onSubmit={e=>{e.preventDefault();run('resolve',{version,sum,mark:m.id,note:e.currentTarget.elements.resolution.value})}}>
- <label>Resolution<input name="resolution" required maxLength={500}/></label><button disabled={busy}>Resolve #{i+1}</button></form>}</article>)}
+ {marks.map((m,i)=>{
+ const personal=m.visibility==='Personal',act=(op,args)=>run(op,{version,sum,mark:m.id,...args})
+ return <article key={m.id}>
+ <b>#{i+1} · {m.shape||'Box'} · {m.status||(m.resolved?'Resolved':'Open')}</b>
+ <div className={m.blocking&&!m.resolved?'impact':''}>{m.visibility||'Shared'} · {m.blocking?'Blocking':'Non-blocking'}</div>
+ {m.carriedFrom&&<small>Carried from v{m.carriedFrom} · Original v{m.originVersion}</small>}
+ {m.verify&&<p className="impact">Position needs verification</p>}
+ <p>{m.note}</p><small>{m.email} · {new Date(m.at).toLocaleString()}</small>
+ <p>{[m.assignee,m.priority,m.due,m.category,m.task&&'Task #'+m.task].filter(Boolean).join(' · ')}</p>
+ {m.events?.map((a,j)=><p key={j}><small>{a.email} · {a.action} · {new Date(a.at).toLocaleString()}</small> {a.note}</p>)}
+ {!m.events&&m.resolved&&<p>{m.resolved.note}</p>}
+ <button onClick={()=>{hide(false);scale(2);requestAnimationFrame(()=>{const el=canvas.current.parentNode;el.parentNode.scrollTo(el.offsetWidth*(m.x+m.w/2)-el.parentNode.clientWidth/2,el.offsetHeight*(m.y+m.h/2)-el.parentNode.clientHeight/2)})}}>Go to markup</button>
+ {edit&&m.status!=='Closed'&&<fieldset disabled={busy}>
+ {personal&&<button onClick={()=>{if(confirm('Share this comment and its replies with the team?'))act('share')}}>Share</button>}
+ {m.verify&&<button onClick={()=>act('verify')}>Confirm position</button>}
+ {row.controller&&!personal&&!m.resolved&&<button onClick={()=>act('flag',{blocking:!m.blocking})}>{m.blocking?'Make non-blocking':'Make blocking'}</button>}
+ {!m.resolved&&m.status!=='In Progress'&&<button onClick={()=>act('progress')}>Start work</button>}
+ {m.resolved&&<button onClick={()=>act('close')}>Close comment</button>}
+ {!personal&&<button onClick={()=>{const task=Number(prompt('Task ID in this model'));if(task)act('task',{task})}}>Link task</button>}
+ <form onSubmit={async e=>{e.preventDefault();const f=e.currentTarget;if(await act(e.nativeEvent.submitter.value,{note:f.elements.response.value}))f.reset()}}>
+ <input name="response" aria-label="Reply or resolution" placeholder="Reply or resolution" required maxLength={500}/><button value="reply">Reply</button>{!m.resolved&&<button value="resolve">Resolve #{i+1}</button>}</form></fieldset>}</article>})}
  </div></div>
 }

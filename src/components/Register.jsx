@@ -87,7 +87,7 @@ export default function Register({projectId,token}){
  const managers=folders.filter(f=>f.manage&&!f.name.split(' / ').some(part=>/_backup$/i.test(part)))
  const current=items.find(r=>r.id===id)
  const latest=current?.publications?.at(-1),pdf=latest?.entries.find(f=>f.ext==='pdf')
- const unresolved=current?.marks?.filter(m=>m.version===latest?.version&&!m.resolved).length||0
+ const unresolved=current?.marks?.filter(m=>m.version===latest?.version&&m.blocking&&!m.resolved).length||0
  const active=current?.publications?.find(p=>p.version===version)||latest
  const area=folders.find(f=>f.id===folder)
  const selected=mode==='edit'?current:null
@@ -164,7 +164,7 @@ export default function Register({projectId,token}){
  {current.actions.includes('Submit for review')&&<p>A reviewer and a current output are required for review.</p>}
  {current.status==='Reviewed'&&<p>Review complete. Open Revisions to issue the reviewed sheet.</p>}
  {current.status==='Issued'&&<p>Issued {current.issues.at(-1).label} · Locked. Start the next revision to publish a new version.</p>}
- {unresolved>0&&<p className="dr-alert">{unresolved} open {unresolved===1?'comment':'comments'} on v{latest.version}. Resolve them in Markups before completing review.</p>}
+ {unresolved>0&&<p className="dr-alert">{unresolved} blocking {unresolved===1?'comment':'comments'} on v{latest.version}. Resolve them in Markups before completing review.</p>}
  {current.actions.length>0&&<><label>Note<input value={note} maxLength={500} placeholder="Required when requesting changes" onChange={e=>comment(e.target.value)}/></label>
  <footer>{current.actions.map(op=><button className={op==='Request changes'?'':'dr-blue'} disabled={busy||op==='Complete review'&&unresolved>0||op==='Request changes'&&!note.trim()||op==='Submit for review'&&(!current.reviewer||!current.publications?.length&&!current.links.some(l=>l.kind==='Output'&&l.version&&l.version===l.latest))} key={op} onClick={()=>run(op,{note})}>{op}</button>)}</footer></>}</>}
  {tab==='Markups'&&active&&current.downloadable&&<Redlines key={active.version} row={current} pub={active} busy={busy} run={run} url={url} token={token}/>}
