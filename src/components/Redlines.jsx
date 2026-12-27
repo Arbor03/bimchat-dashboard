@@ -111,7 +111,7 @@ export default function Redlines({row,pub,busy,send,run,url,token}){
  {row.controller&&!personal&&!m.resolved&&<button onClick={()=>act('flag',{blocking:!m.blocking})}>{m.blocking?'Make non-blocking':'Make blocking'}</button>}
  {!m.resolved&&m.status!=='In Progress'&&<button onClick={()=>act('progress')}>Start work</button>}
  {m.resolved&&<button onClick={()=>act('close')}>Close comment</button>}
- {!personal&&<button onClick={()=>{const task=Number(prompt('Task ID in this model'));if(task)act('task',{task})}}>Link task</button>}
+ {!personal&&<button onClick={()=>{const task=prompt('Task ID in this model')?.trim();if(task)act('task',{task})}}>Link task</button>}
  <form onSubmit={async e=>{e.preventDefault();const f=e.currentTarget;if(await act(e.nativeEvent.submitter.value,{note:f.elements.response.value}))f.reset()}}>
  <input name="response" aria-label="Reply or resolution" placeholder="Reply or resolution" required maxLength={500}/><button value="reply">Reply</button>{!m.resolved&&<button value="resolve">Resolve #{i+1}</button>}</form></fieldset>}</article>})}
  </div></div>
