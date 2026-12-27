@@ -1,8 +1,10 @@
 import {useEffect,useState} from 'react'
+import Compare3D from './Compare3D'
 import {API} from '../api'
 import './ModelHistory.css'
 
 export default function ModelHistory({models,token,chosen,change,loaded,status}){
+ const [pair,compare]=useState(null)
  const [pending,ask]=useState(null)
  const [open,toggle]=useState(false),[items,update]=useState(null),[error,fail]=useState(false)
  const [id,select]=useState(models[0]?.id),[tick,reload]=useState(0)
@@ -29,12 +31,14 @@ export default function ModelHistory({models,token,chosen,change,loaded,status})
  }
  return <div className="mv-root">
  <button className="bc-button" aria-expanded={open} onClick={()=>{ask(null);toggle(!open)}}>Version history{pinned.length?' · '+pinned.map(f=>'v'+chosen[f.id]).join(', '):''}</button>
+ {pair&&<Compare3D {...pair} token={token} close={()=>compare(null)}/>}
  {open&&<section className="mv-card" aria-label="Model version history">
  <header><strong>Model version history</strong><button onClick={()=>toggle(false)} aria-label="Close history">✕</button></header>
  <select aria-label="Model history file" value={fid} onChange={e=>{ask(null);update(null);select(models.find(x=>String(x.id)===e.target.value).id)}}>
  {models.map(f=><option key={f.id} value={f.id}>{f.name}</option>)}</select>
  <div className="mv-row"><button onClick={()=>reload(tick+1)}>Refresh</button>
  {chosen[fid]&&<button onClick={()=>ask({fid,v:null})}>Return to latest</button>}</div>
+ {items?.length>1&&!pending&&<button onClick={()=>compare({file,items})}>Compare 3D</button>}
  {pending?.fid===fid?<article role="alert">
  <strong>Open {pending.v?'v'+pending.v:'the latest version'}?</strong>
  <p>Reloading the workspace closes unsaved drafts, cuts and selections.</p>
