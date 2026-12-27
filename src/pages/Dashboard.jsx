@@ -147,7 +147,28 @@ export default function Dashboard({ token, onLogout }) {
 
   // Keep the project counters and task list current without reloading the workspace.
   const [taskRevision, setTaskRevision] = useState(0)
-  const showTasks = !viewerFiles && (activeTab === 'tasks' || activeTab === 'overview')
+  const showTasks = !viewerFiles && ['tasks','overview','documentation'].includes(activeTab)
+  const [jump, setJump] = useState(null)
+  const [links, setLinks] = useState([])
+  useEffect(() => {
+    setLinks([])
+    if (activeTab !== 'tasks' || !openedProject?.id) return
+    const controller = new AbortController()
+    axios.get(API+'/projects/'+openedProject.id+'/team-access/documents', {
+      headers:{Authorization:'Bearer '+token},signal:controller.signal
+    }).then(({data})=>{
+      if (controller.signal.aborted) return
+      const found = new Map()
+      for (const r of data.items) for (const m of r.marks||[]) {
+        if (!m.task || !r.downloadable || m.visibility==='Personal') continue
+        const key=r.id+'/'+m.id
+        if ((found.get(key)?.version||0)<m.version)
+          found.set(key,{key,project:openedProject.id,model:r.binding.model,code:r.code,id:r.id,mark:m.id,version:m.version,task:m.task})
+      }
+      setLinks([...found.values()])
+    }).catch(()=>{if(!controller.signal.aborted)setLinks([])})
+    return ()=>controller.abort()
+  },[activeTab,openedProject?.id,token,taskRevision])
   useEffect(() => {
     if (!projectName) return
     const controller = new AbortController()
@@ -603,7 +624,7 @@ export default function Dashboard({ token, onLogout }) {
     { name: 'Closed', value: stats.closed },
   ]
 
-  const navigate = tab => { setActiveTab(tab); setViewerFiles(null); setMobileNav(false); setModelsExpanded(false) }
+  const navigate = tab => { setJump(null); setActiveTab(tab); setViewerFiles(null); setMobileNav(false); setModelsExpanded(false) }
   const toggleModelMenu = () => {
     setModelsExpanded(sidebarCollapsed || !modelsExpanded)
     setSidebarCollapsed(false)
@@ -709,7 +730,7 @@ export default function Dashboard({ token, onLogout }) {
             <div className="bc-page-heading"><div><h1>{pages[activeTab]?.[0]}</h1><p>{pages[activeTab]?.[1]}</p></div></div>
             {activeTab === 'archive' && <ProjectArchive key={openedProject.id} projectId={openedProject.id} token={token} onModels={() => { setSelectedFile(null); navigate('files') }} />}
             {activeTab === 'models' && <ModelBrowser key={openedProject.id} files={openedProject.files || []} folders={folders} selected={federatedSel} onToggle={toggleFederated} onSelect={setFederatedSel} onClear={clearFederated} onOpen={openFederated} onOpenOne={open3D} onManage={() => { setSelectedFile(null); navigate('files') }} />}
-            {activeTab === 'documentation' && <Register key={openedProject.id} projectId={openedProject.id} token={token}/>}
+            {activeTab === 'documentation' && <Register key={openedProject.id} projectId={openedProject.id} token={token} tasks={tasks} refreshTasks={()=>setTaskRevision(n=>n+1)} jump={jump?.project===openedProject.id?jump:null}/>}
             {activeTab === 'overview' && (
               <div>
                 <div className="grid grid-cols-3 gap-4 mb-6">
@@ -787,7 +808,10 @@ export default function Dashboard({ token, onLogout }) {
                   <tbody>
                     {tasks.map(task => (
                       <tr key={task.id} className="border-b hover:bg-gray-50">
-                        <td className="px-4 py-3 font-medium">{task.description}</td>
+                        <td className="px-4 py-3 font-medium">{task.description}
+                          {links.filter(l=>l.project===openedProject.id&&l.task===task.id&&l.model===task.file_id).map(l=>
+                            <button key={l.key} className="block text-blue-700 underline mt-1 text-xs" onClick={()=>{navigate('documentation');setJump(l)}}>Open markup · {l.code} · v{l.version}</button>)}
+                        </td>
                         <td className="px-4 py-3 text-gray-500">{task.assignee || '-'}</td>
                         <td className="px-4 py-3 text-gray-500">{task.created_by || '-'}</td>
                         <td className="px-4 py-3">

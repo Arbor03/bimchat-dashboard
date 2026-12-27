@@ -17,7 +17,38 @@ function Overlay({m,n,ratio}){
  {m.shape==='Freehand'?<polyline points={m.points.map(([x,y])=>[x*1000,y*ratio].join(',')).join(' ')}/>:m.shape==='Text'?<text x={x+14} y={y+6} fontSize="16" stroke="none" fill={color}>{m.note||'Text'}</text>:arrow?<><line x1={a} y1={b} x2={c} y2={d}/><path transform={'translate('+c+' '+d+') rotate('+Math.atan2(d-b,c-a)*180/Math.PI+')'} d="M0 0 L-14 -6 L-11 0 L-14 6 Z" fill={color}/></>:m.shape==='Cloud'?<path d={path+' Z'}/>:<rect x={x} y={y} width={w} height={h} fill={color} fillOpacity=".08"/>}
  </g><circle cx={cx} cy={cy} r="11" fill={color}/><text x={cx} y={cy+4} fontSize="12" fontWeight="bold" textAnchor="middle" fill="white">{n}</text></svg>
 }
-export default function Redlines({row,pub,busy,send,run,url,token}){
+function SheetTask({m,row,tasks,email,act,busy,edit}){
+ const [mode,setMode]=useState('')
+ const available=tasks.filter(t=>t.file_id===row.binding?.model)
+ const linked=available.find(t=>t.id===m.task)
+ const members=row.taskMembers||[]
+ const box=useRef()
+ useEffect(()=>{if(mode)box.current?.scrollIntoView({block:'nearest'})},[mode])
+ if(m.visibility==='Personal')return null
+ if(m.task)return <div className="rl-task" role="status"><b>Linked task</b>
+  {linked?<><p>{linked.description}</p><strong>{linked.status==='InProgress'?'In progress':linked.status}</strong> · {linked.priority||'Normal'}
+  <div>{linked.assignee||'Unassigned'} {linked.due_date?.slice(0,10)}</div></>:<p>Task unavailable or loading</p>}</div>
+ if(!edit||!members.length||m.status==='Closed')return null
+ if(!mode)return <div className="dr-line">
+ {!m.resolved&&<button className="dr-blue" disabled={busy} onClick={()=>setMode('createTask')}>Create task</button>}
+ <button disabled={busy} onClick={()=>setMode('task')}>Link existing task</button></div>
+ const create=mode==='createTask'
+ return <form className="rl-task" ref={box} onSubmit={async e=>{
+   e.preventDefault()
+   const fields=Object.fromEntries(new FormData(e.currentTarget))
+   if(await act(mode,fields))setMode('')
+ }}>
+ <b>{create?'New task':'Existing task'} · {row.code} · v{m.version}</b>
+ {create?<><label>Task description<input name="description" required maxLength={500} defaultValue={m.note}/></label>
+ <label>Assign to<select name="assignee" required defaultValue={members.includes(m.assignee)?m.assignee:email}>{members.map(v=><option key={v}>{v}</option>)}</select></label>
+ <label>Task priority<select name="priority" defaultValue={m.priority||'Normal'}><option>Low</option><option>Normal</option><option>High</option></select></label>
+ <label>Task due date<input name="due" type="date" defaultValue={m.due||''}/></label>
+ <small>Visible to users with access to this model. Closing a task does not resolve the markup.</small></>:
+ <label>Model task<select name="task" required defaultValue=""><option value="">{available.length?'Choose a task':'No tasks available'}</option>{available.map(t=><option key={t.id} value={t.id}>{t.description} · {t.status} · {t.assignee}</option>)}</select></label>}
+ <div className="dr-line"><button type="submit" className="dr-blue" disabled={busy||!create&&!available.length}>{create?'Create and link':'Link task'}</button>
+ <button type="button" disabled={busy} onClick={()=>setMode('')}>Cancel</button></div></form>
+}
+export default function Redlines({row,pub,busy,run,url,token,email,tasks,focus}){
  const [shape,tool]=useState('Box'),[ratio,size]=useState(707)
  const canvas=useRef(),anchor=useRef(),[box,draw]=useState(null),[note,type]=useState(''),[state,set]=useState('Loading PDF…'),[zoom,scale]=useState(1)
  const file=pub.entries.find(x=>x.ext==='pdf'),version=pub.version,sum=file.sum
@@ -50,6 +81,13 @@ export default function Redlines({row,pub,busy,send,run,url,token}){
   load().catch(()=>{if(!signal.aborted)set('Cannot display this sheet. Check download access and the single-page PDF.')})
   return()=>{controller.abort();render?.cancel();task?.destroy()}
  },[url,token,row.id,version,sum,file.name])
+ const selected=useRef()
+ useEffect(()=>{
+  if(!state&&focus&&selected.current){
+   selected.current.scrollIntoView({block:'nearest'})
+   selected.current.querySelector('[data-zoom]')?.click()
+  }
+ },[state,focus])
  const pos=e=>{
   const a=e.currentTarget.getBoundingClientRect(),clip=v=>Math.max(0,Math.min(v,1))
   return [clip((e.clientX-a.x)/a.width),clip((e.clientY-a.y)/a.height)]
@@ -95,23 +133,24 @@ export default function Redlines({row,pub,busy,send,run,url,token}){
  {!marks.length&&<p>No comments yet.</p>}
  {marks.map((m,i)=>{
  const personal=m.visibility==='Personal',act=(op,args)=>run(op,{version,sum,mark:m.id,...args})
- return <article key={m.id}>
+ return <article key={m.id} ref={focus===m.id?selected:null} className={focus===m.id?"rl-selected":""}>
  <b>#{i+1} · {m.shape||'Box'} · {m.status||(m.resolved?'Resolved':'Open')}</b>
  <div className={m.blocking&&!m.resolved?'impact':''}>{m.visibility||'Shared'} · {m.blocking?'Blocking':'Non-blocking'}</div>
  {m.carriedFrom&&<small>Carried from v{m.carriedFrom} · Original v{m.originVersion}</small>}
  {m.verify&&<p className="impact">Position needs verification</p>}
  <p>{m.note}</p><small>{m.email} · {new Date(m.at).toLocaleString()}</small>
- <p>{[m.assignee,m.priority,m.due,m.category,m.task&&'Task #'+m.task].filter(Boolean).join(' · ')}</p>
+ <p>{[m.assignee,m.priority,m.due,m.category].filter(Boolean).join(' · ')}</p>
  {m.events?.map((a,j)=><p key={j}><small>{a.email} · {a.action} · {new Date(a.at).toLocaleString()}</small> {a.note}</p>)}
  {!m.events&&m.resolved&&<p>{m.resolved.note}</p>}
- <button onClick={()=>{hide(false);scale(2);requestAnimationFrame(()=>{const el=canvas.current.parentNode;el.parentNode.scrollTo(el.offsetWidth*(m.x+m.w/2)-el.parentNode.clientWidth/2,el.offsetHeight*(m.y+m.h/2)-el.parentNode.clientHeight/2)})}}>Go to markup</button>
+ <button data-zoom="true" onClick={()=>{hide(false);scale(2);requestAnimationFrame(()=>{const el=canvas.current.parentNode;el.parentNode.scrollTo(el.offsetWidth*(m.x+m.w/2)-el.parentNode.clientWidth/2,el.offsetHeight*(m.y+m.h/2)-el.parentNode.clientHeight/2)})}}>Go to markup</button>
+ <SheetTask {...{row,m,tasks,email,act,busy,edit}}/>
  {edit&&m.status!=='Closed'&&<fieldset disabled={busy}>
  {personal&&<button onClick={()=>{if(confirm('Share this comment and its replies with the team?'))act('share')}}>Share</button>}
  {m.verify&&<button onClick={()=>act('verify')}>Confirm position</button>}
  {row.controller&&!personal&&!m.resolved&&<button onClick={()=>act('flag',{blocking:!m.blocking})}>{m.blocking?'Make non-blocking':'Make blocking'}</button>}
  {!m.resolved&&m.status!=='In Progress'&&<button onClick={()=>act('progress')}>Start work</button>}
  {m.resolved&&<button onClick={()=>act('close')}>Close comment</button>}
- {!personal&&<button onClick={()=>{const task=prompt('Task ID in this model')?.trim();if(task)act('task',{task})}}>Link task</button>}
+
  <form onSubmit={async e=>{e.preventDefault();const f=e.currentTarget;if(await act(e.nativeEvent.submitter.value,{note:f.elements.response.value}))f.reset()}}>
  <input name="response" aria-label="Reply or resolution" placeholder="Reply or resolution" required maxLength={500}/><button value="reply">Reply</button>{!m.resolved&&<button value="resolve">Resolve #{i+1}</button>}</form></fieldset>}</article>})}
  </div></div>

@@ -53,7 +53,7 @@ function PackageIssue({items,send,busy}){
  {list.map(i=><p key={i.uid}>{i.code} · {i.title} · v{i.version}</p>)}</article>)}
  </>
 }
-export default function Register({projectId,token}){
+export default function Register({projectId,token,tasks,refreshTasks,jump}){
  const [data,set]=useState(null),[error,fail]=useState(''),[busy,lock]=useState(false)
  const [filter,change]=useState('All'),[query,search]=useState(''),[disc,discipline]=useState(''),[pack,bundle]=useState(''),[state,status]=useState('')
  const [mode,open]=useState(''),[id,select]=useState(''),[folder,choose]=useState(''),[tab,page]=useState('Progress')
@@ -74,6 +74,13 @@ export default function Register({projectId,token}){
     a.href=result.url;a.download=cmd.name;a.referrerPolicy='no-referrer';a.click();return
    }
    set(result)
+   if(cmd?.op==='createTask')refreshTasks()
+   if(!cmd&&jump&&!data){
+    const r=result.items.find(x=>x.id===jump.id&&x.downloadable&&x.binding?.model===jump.model)
+    const m=r?.marks.filter(x=>x.id===jump.mark&&x.task===jump.task).sort((a,b)=>b.version-a.version)[0]
+    if(m){select(r.id);pick(m.version);page('Markups');open('record')}
+    else fail('This markup is no longer available.')
+   }
    if(cmd&&cmd.op!=='issuePackage'){open(cmd.op==='create'?'':'record');comment('');preview([])}
    return true
   }catch(e){if(!signal?.aborted)fail(e.message)}
@@ -167,7 +174,7 @@ export default function Register({projectId,token}){
  {unresolved>0&&<p className="dr-alert">{unresolved} blocking {unresolved===1?'comment':'comments'} on v{latest.version}. Resolve them in Markups before completing review.</p>}
  {current.actions.length>0&&<><label>Note<input value={note} maxLength={500} placeholder="Required when requesting changes" onChange={e=>comment(e.target.value)}/></label>
  <footer>{current.actions.map(op=><button className={op==='Request changes'?'':'dr-blue'} disabled={busy||op==='Complete review'&&unresolved>0||op==='Request changes'&&!note.trim()||op==='Submit for review'&&(!current.reviewer||!current.publications?.length&&!current.links.some(l=>l.kind==='Output'&&l.version&&l.version===l.latest))} key={op} onClick={()=>run(op,{note})}>{op}</button>)}</footer></>}</>}
- {tab==='Markups'&&active&&current.downloadable&&<Redlines key={active.version} row={current} pub={active} busy={busy} run={run} url={url} token={token}/>}
+ {tab==='Markups'&&active&&current.downloadable&&<Redlines tasks={tasks} email={data.email} focus={jump?.id===current.id?jump.mark:null} key={active.version} row={current} pub={active} busy={busy} run={run} url={url} token={token}/>}
  {tab==='Markups'&&!current.downloadable&&<p>Download permission is required for PDF review.</p>}
  {tab==='Revisions'&&<>
  {current.status==='Reviewed'&&pdf&&!latest.stamp&&<p>Prepare the revision in Revit and republish with Publisher TEST9 before issuing.</p>}

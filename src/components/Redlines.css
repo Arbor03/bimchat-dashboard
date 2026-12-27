@@ -12,3 +12,4 @@
 @media(max-width:850px){.rl{grid-template-columns:1fr}.rl-notes{max-height:none}}
 .rl-overlay{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}.rl-notes .dr-line{margin-top:12px;gap:5px}
 .rl-notes article{border-top:1px solid #cbd7e4;padding:14px 0;overflow-wrap:anywhere}.rl-notes fieldset{border:0;padding:6px 0}.rl-notes .impact{font-weight:700;color:#ac2330}.rl-notes details,.rl-notes summary{margin:12px 0;cursor:pointer}.rl-notes .dr-line{flex-wrap:wrap}.rl-notes button{margin:2px 0}
+.rl-task{padding:12px;background:#fff;border:1px solid #c8d9ec;border-radius:8px;margin:10px 0;font-size:13px}.rl-task label{display:block;margin:8px 0}.rl-task select,.rl-task input{display:block;width:100%;min-width:0}.rl-selected{box-shadow:inset 3px 0 #2572c4;padding-left:12px!important;background:#e5f0ff}.rl-task strong{color:#0758aa}
