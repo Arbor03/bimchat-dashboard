@@ -27,7 +27,7 @@ function PackageIssue({items,send,busy}){
  const ready=items.filter(r=>r.status==='Reviewed'&&r.issuer&&r.publications?.at(-1)?.run===r.reviewedRun&&r.reviewedRun&&r.publications.at(-1).entries.some(f=>f.ext==='pdf')&&r.publications.at(-1).code===r.code)
  const chosen=ready.filter(r=>selected.includes(r.id))
  const model=chosen[0]?.binding.model
- const conflict=chosen.some(r=>r.issues?.some(i=>i.label===label))
+ const conflict=chosen.some(r=>r.issues?.some(i=>i.label===label)||label&&r.publications.at(-1).stamp!==label)
  const parts=chosen.map(r=>({id:r.id,revision:r.revision,version:r.publications.at(-1).version,sum:r.publications.at(-1).entries.find(f=>f.ext==='pdf').sum}))
  const packages=new Map()
  for(const r of items)for(const i of r.issues||[])if(i.packId){
@@ -40,10 +40,10 @@ function PackageIssue({items,send,busy}){
  {!ready.length&&<p>No reviewed sheets available.</p>}
  {ready.filter(r=>!confirm||selected.includes(r.id)).map(r=><label key={r.id} style={{display:'flex',alignItems:'center',gap:8}}>
  <input style={{width:16,margin:0}} disabled={busy||confirm||!!model&&r.binding.model!==model} type="checkbox" checked={selected.includes(r.id)} onChange={e=>pick(e.target.checked?[...selected,r.id]:selected.filter(x=>x!==r.id))}/>
- {r.code} · {r.title} · v{r.publications.at(-1).version} · Model #{r.binding.model}</label>)}
+ {r.code} · {r.title} · {r.publications.at(-1).stamp||'Re-export required'} · v{r.publications.at(-1).version} · Model #{r.binding.model}</label>)}
  {ready.length>0&&<><label>Revision code<input disabled={confirm} maxLength={24} value={label} onChange={e=>code(e.target.value.toUpperCase())}/></label>
  <label>Purpose<input maxLength={140} disabled={confirm} value={purpose} onChange={e=>type(e.target.value)}/></label>
- {conflict&&<p role="alert">This revision code has already been issued.</p>}
+ {conflict&&<p role="alert">Use the same unused Revit revision code on all selected sheets.</p>}
  {confirm?<><p>Lock {chosen.length} sheets as {label} for {purpose}? Issued records cannot be edited. No external distribution.</p>
  <button disabled={busy} onClick={()=>review(false)}>Back</button> <button className="dr-blue" disabled={busy} onClick={async()=>{if(await send({op:'issuePackage',label,purpose,parts})){review(false);pick([]);code('');type('')}}}>Issue package</button></>:<button className="dr-blue" disabled={busy||conflict||chosen.length<2||chosen.length>100||!purpose.trim()||!/^[A-Z0-9][A-Z0-9._-]*$/.test(label)} onClick={()=>review(true)}>Review package</button>}</>}
  <hr/><h3>Issued packages</h3>
@@ -170,13 +170,14 @@ export default function Register({projectId,token}){
  {tab==='Markups'&&active&&current.downloadable&&<Redlines key={active.version} row={current} pub={active} busy={busy} run={run} url={url} token={token}/>}
  {tab==='Markups'&&!current.downloadable&&<p>Download permission is required for PDF review.</p>}
  {tab==='Revisions'&&<>
- {current.status==='Reviewed'&&current.issuer&&pdf&&current.reviewedRun===latest.run&&<form onChange={()=>confirm(null)} onSubmit={e=>{
+ {current.status==='Reviewed'&&pdf&&!latest.stamp&&<p>Prepare the revision in Revit and republish with Publisher TEST9 before issuing.</p>}
+ {current.status==='Reviewed'&&current.issuer&&pdf&&latest.stamp&&current.reviewedRun===latest.run&&<form onChange={()=>confirm(null)} onSubmit={e=>{
    e.preventDefault()
    const {label,purpose}=Object.fromEntries(new FormData(e.currentTarget))
    confirm({label:label.trim().toUpperCase(),purpose:purpose.trim(),id,revision:current.revision})
  }}>
  <h3>Issue reviewed sheet · v{latest.version}</h3><p>Locks the reviewed files and records the issuer. No external distribution.</p>
- <label>Revision code<input name="label" required maxLength={24} pattern="[A-Za-z0-9][A-Za-z0-9._\-]*" placeholder="P01"/></label>
+ <label>Revision code<input name="label" value={latest.stamp} readOnly required maxLength={24} pattern="[A-Za-z0-9][A-Za-z0-9._\-]*" placeholder="P01"/></label>
  <label>Purpose<input name="purpose" required maxLength={140} placeholder="For coordination"/></label>
  <button className="dr-blue" disabled={busy||unresolved>0}>Review issue</button></form>}
  {confirmed?.id===id&&confirmed.revision===current.revision&&current.status==='Reviewed'&&<article className="dr-alert">
@@ -184,7 +185,7 @@ export default function Register({projectId,token}){
  <button disabled={busy} onClick={()=>confirm(null)}>Cancel</button> <button className="dr-blue" disabled={busy} onClick={()=>{run('issue',{label:confirmed.label,purpose:confirmed.purpose,version:latest.version,sum:pdf.sum});confirm(null)}}>Issue revision</button></article>}
  {!current.issues?.length&&<p>No revisions issued yet.</p>}
  {[...(current.issues||[])].reverse().map(i=><article key={i.label}><strong>{i.label} · {i.code} · {i.title}</strong>
- {i.packId&&<small>Package {i.packId}</small>}<p>{i.note} · Publisher v{i.version} · Model #{i.model}</p><p>Reviewed by {i.reviewer}</p><small>Issued by {i.email} · {new Date(i.at).toLocaleString()}</small>
+ {!i.stamp&&<p className="dr-alert">Legacy export · Revit revision was not verified. Check the title block before use.</p>}{i.packId&&<small>Package {i.packId}</small>}<p>{i.note} · Publisher v{i.version} · Model #{i.model}</p><p>Reviewed by {i.reviewer}</p><small>Issued by {i.email} · {new Date(i.at).toLocaleString()}</small>
  {i.entries.map(f=><div key={f.name}><button disabled={!current.downloadable||busy} onClick={()=>send({op:'getOutput',id,version:i.version,name:f.name,sum:f.sum})}>{f.name}</button><details><summary>SHA-256</summary>{f.sum}</details></div>)}
  {current.downloadable&&<button onClick={()=>{pick(i.version);page('Markups')}}>View review v{i.version}</button>}</article>)}
  </>}
@@ -195,7 +196,7 @@ export default function Register({projectId,token}){
  <button className="dr-blue" disabled={busy||!files.length}>Link {tab==='Inputs'?'input':'output'}</button></form>}
  {tab==='Outputs'&&[...(current.publications||[])].reverse().map(p=><article className="dr-pub" key={p.version}>
  {current.downloadable&&p.entries.some(e=>e.ext==='pdf')&&<p><button onClick={()=>{pick(p.version);page('Markups')}}>View markups v{p.version}</button></p>}
- <strong>Publisher · v{p.version} · {p.code} — {p.title}</strong>
+ <strong>Publisher · v{p.version} · Revit {p.stamp||'unverified'} · {p.code} — {p.title}</strong>
  <p>Revit model #{current.binding.model} · {new Date(p.at).toLocaleString()} · {p.email}</p>
  {p.entries.map(f=><div key={f.name}><button disabled={busy||!current.downloadable} onClick={()=>send({op:'getOutput',id,version:p.version,sum:f.sum,name:f.name})}>{f.name}</button><small>{Math.ceil(f.size/1024)} KB</small></div>)}
  {!current.downloadable&&<small>Download permission required</small>}
