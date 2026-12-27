@@ -34,6 +34,11 @@ export default function Register({projectId,token}){
    if(!res.ok)throw Error(cmd?'Could not save. Check permissions, duplicate codes and the latest record. Refresh before retrying.':'Register unavailable. Check project access and retry.')
    const result=await res.json()
    if(signal?.aborted)return
+   if(cmd?.op==='getOutput'){
+    const a=document.createElement('a')
+    if(new URL(result.url).protocol!=='https:')throw Error('Invalid download URL')
+    a.href=result.url;a.download=cmd.name;a.referrerPolicy='no-referrer';a.click();return
+   }
    set(result)
    if(cmd){open(cmd.op==='create'?'':'record');comment('');preview([])}
   }catch(e){if(!signal?.aborted)fail(e.message)}
@@ -117,16 +122,22 @@ export default function Register({projectId,token}){
  <div className="dr-grid">{Object.entries(columns).slice(2).map(([k,label])=><div key={k}><small>{label}</small><p>{current[k]||'—'}</p></div>)}</div>
  <p>Access folder · {area.name}</p>
  {current.status==='Changes requested'&&<p className="dr-alert">{current.history.filter(e=>e.action==='Request changes').at(-1)?.note}</p>}
- {current.actions.includes('Submit for review')&&<p>Assign a reviewer and link a current output they can view before submitting.</p>}
+ {current.actions.includes('Submit for review')&&<p>A reviewer and a current output are required for review.</p>}
  {current.status==='Reviewed'&&<p>Review complete. No formal revision issued.</p>}
  {current.actions.length>0&&<><label>Note<input value={note} maxLength={500} placeholder="Required when requesting changes" onChange={e=>comment(e.target.value)}/></label>
- <footer>{current.actions.map(op=><button className={op==='Request changes'?'':'dr-blue'} disabled={busy||op==='Request changes'&&!note.trim()||op==='Submit for review'&&(!current.reviewer||!current.links.some(l=>l.kind==='Output'&&l.version&&l.version===l.latest))} key={op} onClick={()=>run(op,{note})}>{op}</button>)}</footer></>}</>}
+ <footer>{current.actions.map(op=><button className={op==='Request changes'?'':'dr-blue'} disabled={busy||op==='Request changes'&&!note.trim()||op==='Submit for review'&&(!current.reviewer||!current.publications?.length&&!current.links.some(l=>l.kind==='Output'&&l.version&&l.version===l.latest))} key={op} onClick={()=>run(op,{note})}>{op}</button>)}</footer></>}</>}
  {['Inputs','Outputs'].includes(tab)&&<div key={tab}>
  <p>Link a specific Drive version. New uploads do not replace this reference.</p>
  {current.linkable&&<form key={current.revision} onSubmit={e=>{e.preventDefault();const f=files.find(x=>String(x.id)===e.currentTarget.elements.asset.value);if(f)run('link',{kind:tab.slice(0,-1),file:f.id,version:f.version})}}>
  <label>Project file<select name="asset" required defaultValue=""><option value="">Select a file</option>{files.map(f=><option key={f.id} value={f.id} disabled={current.links.some(l=>l.file===f.id&&l.version===f.version&&l.kind+'s'===tab)}>{f.path} · v{f.version}</option>)}</select></label>
  <button className="dr-blue" disabled={busy||!files.length}>Link {tab==='Inputs'?'input':'output'}</button></form>}
- {!current.links.some(l=>l.kind+'s'===tab)&&<p>No {tab.toLowerCase()} linked.</p>}
+ {tab==='Outputs'&&[...(current.publications||[])].reverse().map(p=><article className="dr-pub" key={p.version}>
+ <strong>Publisher · v{p.version} · {p.code} — {p.title}</strong>
+ <p>Revit model #{current.binding.model} · {new Date(p.at).toLocaleString()} · {p.email}</p>
+ {p.entries.map(f=><div key={f.name}><button disabled={busy||!current.downloadable} onClick={()=>send({op:'getOutput',id,version:p.version,sum:f.sum,name:f.name})}>{f.name}</button><small>{Math.ceil(f.size/1024)} KB</small></div>)}
+ {!current.downloadable&&<small>Download permission required</small>}
+ </article>)}
+ {!(tab==='Outputs'&&current.publications?.length)&&!current.links.some(l=>l.kind+'s'===tab)&&<p>No {tab.toLowerCase()} linked.</p>}
  {current.links.filter(l=>l.kind+'s'===tab).map((l,i,list)=><article key={i}><b>{l.path}</b> {l.version&&' · v'+l.version}
  {l.latest>l.version&&!list.slice(i+1).some(k=>k.file===l.file)&&<p className="dr-alert">v{l.latest} available · Review the impact</p>}</article>)}</div>}
  {tab==='History'&&[...current.history].reverse().map((e,i)=><article key={i}><strong>{e.action}</strong><p>{e.note||e.path}{e.version&&' · v'+e.version}</p><small>{e.email} · {new Date(e.at).toLocaleString()}</small></article>)}

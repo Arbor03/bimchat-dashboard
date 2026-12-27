@@ -41,4 +41,4 @@
 .dr-panel article{padding:12px 0;border-bottom:1px solid #e2eaf3}
 .dr-panel article p{margin:4px 0}
 .dr-alert{padding:10px;border-radius:7px;margin:10px}
-@media(max-width:600px){.dr-grid{grid-template-columns:1fr}.dr>.dr-line,.dr>header,.dr>.dr-tabs{padding:10px}.dr-tabs{gap:7px}}
+@media(max-width:600px){.dr-grid{grid-template-columns:1fr}.dr>.dr-line,.dr>header,.dr>.dr-tabs{padding:10px}.dr-tabs{gap:7px}}.dr-pub div{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:5px 0}.dr-pub div button{white-space:normal;overflow-wrap:anywhere;text-align:left;color:#185a99}.dr-pub small{white-space:nowrap}
