@@ -1,0 +1,9 @@
+.mv-root{position:relative}
+.mv-card{position:absolute;top:calc(100% + 10px);right:0;z-index:90;width:min(350px,90vw);background:white;color:#253955;box-shadow:0 10px 34px #10244130;border:1px solid #d5e0eb;border-radius:12px;padding:16px;max-height:72vh;overflow:auto;font:14px/1.5 "Segoe UI",sans-serif}
+.mv-card header,.mv-row{display:flex;align-items:center;justify-content:space-between;gap:6px}
+.mv-card button{color:#145eae;cursor:pointer;font-weight:600;padding:4px}
+.mv-card select{width:100%;border:1px solid #c8d7e8;border-radius:6px;margin:10px 0;padding:8px}
+.mv-card article{padding:10px;border-top:1px solid #dbe4ed;margin:6px 0}
+.mv-card .mv-active{background:#eef6ff;border-radius:6px;border-color:transparent}
+.mv-card p,.mv-card small{font-size:12px;overflow-wrap:anywhere;color:#53677d;margin:4px 0}
+.mv-card b{color:#007850;font-size:12px}

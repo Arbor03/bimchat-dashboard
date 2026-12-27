@@ -4,7 +4,7 @@ import { pipeline } from 'node:stream/promises'
 // Local dashboard only. Resolve the download with the signed-in user's API access.
 export function fragmentDownloads(api) {
   const handler = async (req, res, next) => {
-    const match = /^\/local-3d\/(\d+)\/fragment$/.exec(req.url)
+    const match = /^\/local-3d\/(\d+)\/fragment(?:\?version=([1-9]\d{0,9}))?$/.exec(req.url)
     if (!match) return next()
     const fail = code => { res.statusCode = code; res.end() }
     if (req.method !== 'GET') return fail(405)
@@ -12,7 +12,7 @@ export function fragmentDownloads(api) {
     const abort = new AbortController()
     res.on('close', () => abort.abort())
     try {
-      const lookup = await fetch(`${api}/web-export/${match[1]}/frag-url`, {
+      const lookup = await fetch(`${api}/web-export/${match[1]}/frag-url${match[2]?'?version='+match[2]:''}`, {
         headers: { Authorization: req.headers.authorization }, redirect: 'error', signal: abort.signal,
       })
       if (!lookup.ok) return fail(lookup.status)

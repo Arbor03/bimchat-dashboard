@@ -820,7 +820,12 @@ function AnnotateModal({ imageUrl, onCancel, onSend }) {
   )
 }
 
-export default function Viewer({
+import ModelHistory from '../components/ModelHistory'
+export default function Viewer(props){
+  const [state,set]=useState({chosen:{},epoch:0})
+  return <Workspace key={state.epoch} {...props} chosen={state.chosen} change={chosen=>set({chosen,epoch:state.epoch+1})}/>
+}
+function Workspace({chosen,change,
   files = [], projectName, projectId,
   folders = [], projectFiles = [], projectMembers = [],
   token, userEmail: userEmailProp, onClose, modelControls, onReload
@@ -842,6 +847,7 @@ export default function Viewer({
 
   const modelIdToFileIdRef = useRef({})   // 'file-12' -> 12
   const publications = useRef({})
+  const versions = useRef({})
   const loadedModelIdsRef = useRef(new Set())
   const baseChildrenRef = useRef([])      // grid/lights present before any model
   const syncRunningRef = useRef(false)
@@ -1268,7 +1274,7 @@ export default function Viewer({
             if (ifcGuid && clickedFileId != null) {
               try {
                 const r = await axios.get(`${API}/element-mapping/${clickedFileId}/resolve`,
-                  { params: { guid: ifcGuid }, headers })
+                  { params: { guid: ifcGuid, version:versions.current[clickedFileId] }, headers })
                 if (r.data.found) { elementId = r.data.elementId; elementName = r.data.elementName || name }
               } catch {}
             }
@@ -1427,23 +1433,26 @@ export default function Viewer({
           try {
             const st = await axios.get(`${API}/web-export/${f.id}/status`, { headers })
             if (cancelled) return
-            if (!(st.data.status === 'ready' && st.data.hasFrag)) {
+            const version=chosen[f.id]||st.data.version
+            const query=version?'?version='+version:''
+            if (!chosen[f.id]&&!(st.data.status === 'ready' && st.data.hasFrag)) {
               statusUpdates[f.id] = st.data.status === 'error' ? 'error' : 'pending'
               if (st.data.status !== 'error') anyPending = true
               continue
             }
             let resp
             if (import.meta.env.DEV || import.meta.env.VITE_FRAGMENT_PROXY === '1') {
-              resp = await fetch(`/local-3d/${f.id}/fragment`, { headers })
+              resp = await fetch(`/local-3d/${f.id}/fragment${query}`, { headers })
             } else {
-              const { data } = await axios.get(`${API}/web-export/${f.id}/frag-url`, { headers })
+              const { data } = await axios.get(`${API}/web-export/${f.id}/frag-url${query}`, { headers })
               resp = await fetch(data.downloadUrl)
             }
             if (!resp.ok || resp.headers.get('content-type')?.includes('text/html')) { statusUpdates[f.id] = 'error'; continue }
             const buffer = await resp.arrayBuffer()
             if (cancelled) return
             await fragments.core.load(buffer, { modelId })
-            publications.current[f.id]=st.data.ifcUploadedAt
+            versions.current[f.id]=version
+            publications.current[f.id]=chosen[f.id]&&version!==st.data.version?'v'+version:st.data.ifcUploadedAt
             loaded.add(modelId)
             modelIdToFileIdRef.current[modelId] = f.id
             statusUpdates[f.id] = 'ready'
@@ -1513,7 +1522,7 @@ export default function Viewer({
     let resolvedName = ''
     try {
       const r = await axios.get(`${API}/element-mapping/${fid}/by-element`,
-        { params: { elementId }, headers })
+        { params: { elementId, version:versions.current[fid] }, headers })
       if (r.data.found) { ifcGuid = r.data.ifcGuid; resolvedName = r.data.elementName || '' }
     } catch {}
     if (!ifcGuid) return
@@ -2170,7 +2179,7 @@ export default function Viewer({
       <header className="bc-scene-header">
         <div>
           <h2>3D workspace</h2>
-          <p className="bc-muted">{projectName} · {modelList.length} {modelList.length === 1 ? 'model' : 'models'} open</p>
+          <p className="bc-muted">{projectName} · {modelList.length} {modelList.length === 1 ? 'model' : 'models'} open{modelList.filter(f=>chosen[f.id]).map(f=>' · '+f.name+' v'+chosen[f.id]+' (pinned)')}</p>
         </div>
         {!overlayVisible && (
           <div className="bc-scene-tools" role="group" aria-label="3D tools">
@@ -2195,7 +2204,8 @@ export default function Viewer({
           </div>
         )}
         <div className="bc-actions">
-          <SceneViews key={filesKey} world={worldRef} models={modelList} token={token} identity={JSON.stringify([userEmail,projectId,modelList.map(x=>x.id).sort()])} active={activeFileId} activate={setActiveFileId} loaded={publications} status={modelStatus} reload={onReload}/>
+          <ModelHistory models={modelList} token={token} chosen={chosen} change={change} loaded={versions} status={modelStatus}/>
+          <SceneViews pinned={chosen} key={filesKey} world={worldRef} models={modelList} token={token} identity={JSON.stringify([userEmail,projectId,modelList.map(x=>x.id).sort()])} active={activeFileId} activate={setActiveFileId} loaded={publications} status={modelStatus} reload={Object.keys(chosen).length?()=>change({}):onReload}/>
           <details className="bc-scene-models">
             <summary className="bc-button">Models in this view ({modelList.length})<Icon name="down" size={15} /></summary>
             {modelControls}

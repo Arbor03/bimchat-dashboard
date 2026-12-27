@@ -3,7 +3,7 @@ import * as THREE from 'three'
 import {API} from '../api'
 import './SceneViews.css'
 
-export default function SceneViews({world,models,token,identity,active,activate,loaded,status,reload}){
+export default function SceneViews({pinned,world,models,token,identity,active,activate,loaded,status,reload}){
  const storage='bimlink.camera.1.'+identity
  const [views,set]=useState(()=>{try{const rows=JSON.parse(localStorage.getItem(storage));return Array.isArray(rows)?rows:[]}catch{return []}})
  const [title,name]=useState(''),[notice,note]=useState(''),[remote,show]=useState({})
@@ -59,9 +59,9 @@ export default function SceneViews({world,models,token,identity,active,activate,
  }
  return <details className="bl-views"><summary className="bc-button">{fresh?'New 3D version':'Views'} · {views.length}</summary>
  <section><h3>3D publications</h3>
- {models.map(f=><p key={f.id}><strong>{f.name}</strong><br/>{changed(f)?'New version available':remote[f.id]?.status||status[f.id]||'Checking…'} {remote[f.id]?.ifcUploadedAt&&new Date(remote[f.id].ifcUploadedAt).toLocaleString()}</p>)}
+ {models.map(f=><p key={f.id}><strong>{f.name}</strong><br/>{pinned[f.id]?'Viewing v'+pinned[f.id]+' · Latest published':changed(f)?'New version available':remote[f.id]?.status||status[f.id]||'Checking…'} {remote[f.id]?.ifcUploadedAt&&new Date(remote[f.id].ifcUploadedAt).toLocaleString()}</p>)}
  <div><button onClick={()=>check(x=>x+1)}>Check versions</button><button onClick={()=>ask(true)}>Reload 3D</button></div>
- {prompt&&<section role="alert"><p>Reload published models? Unsaved drafts, selections and cuts will close.</p><button onClick={()=>ask(false)}>Cancel</button> <button onClick={reload}>Reload models</button></section>}
+ {prompt&&<section role="alert"><p>Return to the latest published models? Unsaved drafts, selections and cuts will close.</p><button onClick={()=>ask(false)}>Cancel</button> <button onClick={reload}>Reload models</button></section>}
  <h3>Saved views</h3><p>Camera and active model in this browser for this model set.</p>
  <form onSubmit={save}><input aria-label="View name" placeholder="View name" maxLength={60} value={title} onChange={e=>name(e.target.value)}/><button disabled={!ready||!title.trim()}>Save view</button></form>
  <p role="status">{notice}</p>
