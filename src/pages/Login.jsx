@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import axios from 'axios'
 
-const API = 'https://bimchat-api-production.up.railway.app'
+import { API } from '../api'
 
 export default function Login({ onLogin }) {
   // mode: 'login' | 'forgot' | 'reset'
@@ -79,11 +79,11 @@ export default function Login({ onLogin }) {
     'w-full border border-gray-300 rounded-lg px-4 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500'
 
   return (
-    <div className="min-h-screen bg-gray-100 flex items-center justify-center">
-      <div className="bg-white p-8 rounded-xl shadow-lg w-96">
-        <h1 className="text-3xl font-bold text-blue-700 mb-2">BIM Chat</h1>
-        <p className="text-gray-500 mb-6">
-          {mode === 'login' && 'Dashboard Login'}
+    <div className="bc-login">
+      <div className="bc-login-card">
+        <div className="bc-brand"><span className="bc-brand-mark">B</span><span>BIM Link</span></div><h1>{mode === 'login' ? 'Welcome back' : 'Account recovery'}</h1>
+        <p className="bc-login-sub">
+          {mode === 'login' && 'Sign in to your project workspace.'}
           {mode === 'forgot' && 'Reset your password'}
           {mode === 'reset' && 'Enter code & new password'}
         </p>

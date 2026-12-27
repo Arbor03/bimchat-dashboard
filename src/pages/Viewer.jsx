@@ -1,10 +1,14 @@
+import Icon from '../components/Icon'
+import ElementHover from '../components/ElementHover'
+import MessageInput from '../components/MessageInput'
+import fragmentsWorker from '@thatopen/fragments/worker?url'
 import { useEffect, useRef, useState } from 'react'
 import axios from 'axios'
 import * as OBC from '@thatopen/components'
 import * as FRAGS from '@thatopen/fragments'
 import * as THREE from 'three'
 
-const API = 'https://bimchat-api-production.up.railway.app'
+import { API } from '../api'
 
 // Visual + ordering config for conversation levels (project > folder > model)
 const LEVEL_META = {
@@ -818,7 +822,7 @@ function AnnotateModal({ imageUrl, onCancel, onSend }) {
 export default function Viewer({
   files = [], projectName, projectId,
   folders = [], projectFiles = [], projectMembers = [],
-  token, userEmail: userEmailProp, onClose
+  token, userEmail: userEmailProp, onClose, modelControls
 }) {
   const userEmail = userEmailProp || emailFromToken(token)
 
@@ -839,7 +843,8 @@ export default function Viewer({
   const loadedModelIdsRef = useRef(new Set())
   const baseChildrenRef = useRef([])      // grid/lights present before any model
   const syncRunningRef = useRef(false)
-  const syncPendingRef = useRef(false)
+  const queuedModelSync = useRef(null)
+  const modelSyncIdle = useRef(Promise.resolve())
   const filesRef = useRef(modelList)
   useEffect(() => { filesRef.current = modelList }, [filesKey])
 
@@ -888,6 +893,12 @@ export default function Viewer({
   const [selectedConv, setSelectedConv] = useState(null)
   const [convMessages, setConvMessages] = useState([])
   const [newConvMessage, setNewConvMessage] = useState('')
+  const [chatQuery, setChatQuery] = useState('')
+  const [filterOpen, setFilterOpen] = useState(false)
+  const [chatScope, setChatScope] = useState('')
+  const [sending, setSending] = useState(false)
+  const [sendError, setSendError] = useState('')
+  const sendInFlight = useRef(false)
   // attachments: a pending file (capture / file / paste) waiting to be sent,
   // and a map messageId -> attachments for inline display.
   const [pendingFile, setPendingFile] = useState(null)        // File
@@ -989,11 +1000,11 @@ export default function Viewer({
     if (!world || !fragments) return
     try {
       const box = new THREE.Box3()
-      let any = false
       for (const [, model] of fragments.list) {
-        if (model?.object) { box.expandByObject(model.object); any = true }
+        model.object.updateWorldMatrix(true, false)
+        box.union(model.box)
       }
-      if (!any) return
+      if (box.isEmpty()) return
       const center = new THREE.Vector3()
       const size = new THREE.Vector3()
       box.getCenter(center)
@@ -1119,6 +1130,10 @@ export default function Viewer({
           ctrls.mouseButtons.middle = 2
           ctrls.mouseButtons.right = 0
           ctrls.mouseButtons.wheel = 16
+          ctrls.dollySpeed *= 0.5
+          ctrls.truckSpeed *= 0.6
+          ctrls.azimuthRotateSpeed *= 0.65
+          ctrls.polarRotateSpeed *= 0.65
         } catch {}
 
         components.init()
@@ -1139,9 +1154,8 @@ export default function Viewer({
           } catch {}
         }, 0)
 
-        const workerUrl = await OBC.FragmentsManager.getWorker()
         const fragments = components.get(OBC.FragmentsManager)
-        fragments.init(workerUrl)
+        fragments.init(fragmentsWorker)
         fragsRef.current = fragments
         worldRef.current = world
 
@@ -1177,7 +1191,10 @@ export default function Viewer({
         casterRef.current = caster
         const highlightColor = new THREE.Color('#3b82f6')
 
-        const onClick = async () => {
+        let downPoint = null
+        const onPointerDown = ev => { downPoint = { x: ev.clientX, y: ev.clientY } }
+        const onClick = async (ev) => {
+          if (ev && downPoint && Math.hypot(ev.clientX - downPoint.x, ev.clientY - downPoint.y) > 5) return
           if (clipModeRef.current) {
             try {
               const plane = clipperRef.current?.create(world)
@@ -1263,6 +1280,7 @@ export default function Viewer({
             })
           } catch (e) { console.error('select error:', e) }
         }
+        containerRef.current.addEventListener('pointerdown', onPointerDown)
         containerRef.current.addEventListener('click', onClick)
 
         // double-click = explicit model enter/exit
@@ -1298,6 +1316,7 @@ export default function Viewer({
         clipperRef.current = clipper
 
         components._onClick = onClick
+        components._onPointerDown = onPointerDown
         components._onDblClick = onDblClick
         components._onContextMenu = onContextMenu
         components._container = containerRef.current
@@ -1315,14 +1334,18 @@ export default function Viewer({
       try {
         const c = componentsRef.current
         if (c && c._container) {
+          if (c._onPointerDown) c._container.removeEventListener('pointerdown', c._onPointerDown)
           if (c._onClick) c._container.removeEventListener('click', c._onClick)
           if (c._onDblClick) c._container.removeEventListener('dblclick', c._onDblClick)
           if (c._onContextMenu) c._container.removeEventListener('contextmenu', c._onContextMenu)
         }
-        c?.dispose?.()
+        if (syncRunningRef.current) modelSyncIdle.current.then(() => c?.dispose?.())
+        else c?.dispose?.()
       } catch {}
       try { screenshotRendererRef.current?.dispose?.(); screenshotRendererRef.current = null } catch {}
       componentsRef.current = null
+      worldRef.current = null
+      fragsRef.current = null
       loadedModelIdsRef.current = new Set()
       modelIdToFileIdRef.current = {}
     }
@@ -1356,8 +1379,14 @@ export default function Viewer({
 
     const sync = async () => {
       // serialize: never run two syncs at once (fast toggling caused ghosts)
-      if (syncRunningRef.current) { syncPendingRef.current = true; return }
+      if (cancelled) return
+      if (syncRunningRef.current) {
+        queuedModelSync.current = sync
+        return
+      }
       syncRunningRef.current = true
+      let finishSync
+      modelSyncIdle.current = new Promise(resolve => { finishSync = resolve })
       try {
         const fragments = fragsRef.current
         const world = worldRef.current
@@ -1396,10 +1425,13 @@ export default function Viewer({
               if (st.data.status !== 'error') anyPending = true
               continue
             }
-            const urlRes = await axios.get(`${API}/web-export/${f.id}/frag-url`, { headers })
-            const fragUrl = urlRes.data.downloadUrl
-            if (!fragUrl) { statusUpdates[f.id] = 'error'; continue }
-            const resp = await fetch(fragUrl)
+            let resp
+            if (import.meta.env.DEV || import.meta.env.VITE_FRAGMENT_PROXY === '1') {
+              resp = await fetch(`/local-3d/${f.id}/fragment`, { headers })
+            } else {
+              const { data } = await axios.get(`${API}/web-export/${f.id}/frag-url`, { headers })
+              resp = await fetch(data.downloadUrl)
+            }
             if (!resp.ok) { statusUpdates[f.id] = 'error'; continue }
             const buffer = await resp.arrayBuffer()
             if (cancelled) return
@@ -1428,8 +1460,11 @@ export default function Viewer({
         if (anyPending && !cancelled) retry = setTimeout(sync, 4000)
       } finally {
         syncRunningRef.current = false
+        finishSync()
         // if files changed while we were busy, run once more with the latest list
-        if (syncPendingRef.current && !cancelled) { syncPendingRef.current = false; sync() }
+        const nextSync = queuedModelSync.current
+        queuedModelSync.current = null
+        if (nextSync) nextSync()
       }
     }
 
@@ -1630,6 +1665,7 @@ export default function Viewer({
   }
 
   const openConversation = (conv) => {
+    setSendError('')
     setSelectedConv(conv)
     setAttByMsg({}); attByMsgRef.current = {}
     clearPending()
@@ -1796,7 +1832,10 @@ export default function Viewer({
   }
 
   const sendConvMessage = async () => {
-    if ((!newConvMessage.trim() && !pendingFile) || !selectedConv) return
+    if (sendInFlight.current || (!newConvMessage.trim() && !pendingFile) || !selectedConv) return
+    sendInFlight.current = true
+    setSending(true)
+    setSendError('')
     const sel = selectedRef.current
     try {
       const msgText = newConvMessage.trim() ||
@@ -1809,11 +1848,17 @@ export default function Viewer({
       }, { headers })
 
       const messageId = res.data.id
+      if (!messageId) throw new Error('The server did not confirm the message.')
+      setNewConvMessage('')
       if (pendingFile && messageId) {
         const fd = new FormData()
         fd.append('file', pendingFile)
         fd.append('message_id', messageId)
-        await axios.post(`${API}/attachments/upload`, fd, { headers: { Authorization: `Bearer ${token}` } })
+        try {
+          await axios.post(`${API}/attachments/upload`, fd, { headers })
+        } catch {
+          setSendError('Message sent. The attachment could not be uploaded.')
+        }
         // Fetch this message's attachments directly so it shows immediately
         // (don't rely on the list-reload effect, which can race the DB write).
         try {
@@ -1822,10 +1867,14 @@ export default function Viewer({
         } catch {}
       }
 
-      setNewConvMessage('')
       clearPending()
       loadConvMessages(selectedConv.id)
-    } catch (err) { alert('Send failed: ' + (err.response?.data?.error || err.message)) }
+    } catch (err) {
+      setSendError('Message could not be sent. ' + (err.response?.data?.error || err.message))
+    } finally {
+      sendInFlight.current = false
+      setSending(false)
+    }
   }
 
   const leaveConversation = async () => {
@@ -2059,24 +2108,16 @@ export default function Viewer({
 
   const TabButton = ({ id, label }) => (
     <button onClick={() => setActiveTab(id)}
-      className={`flex-1 py-2 text-sm font-medium ${activeTab === id
+      className={`flex-1 py-2 text-sm font-medium ${activeTab === id ? 'is-active' : ''} ${activeTab === id
         ? 'bg-blue-700 text-white' : 'bg-white text-blue-700 hover:bg-blue-50'}`}>
       {label}
     </button>
   )
 
-  const ElementChip = () => selected && (
-    <div className="px-3 py-2 border-t bg-blue-50 flex items-center justify-between text-sm">
-      <span className="text-blue-700 truncate">🔗 {selected.elementName || selected.name}</span>
-      <button onClick={() => setSelected(null)}
-        className="text-gray-500 hover:text-gray-700 text-xs ml-2">clear</button>
-    </div>
-  )
-
   const ConversationList = () => {
-    const visible = conversations.filter(isConvVisible)
+    const visible = conversations.filter(c => isConvVisible(c) && (!chatScope || normLevel(c) === chatScope) && convTitle(c).toLowerCase().includes(chatQuery.trim().toLowerCase()))
     if (visible.length === 0) {
-      return <p className="text-gray-400 text-sm text-center py-8 px-3">No conversations for this context yet. Start one with “+ New”.</p>
+      return <p className="bc-chat-empty">{chatQuery || chatScope ? 'No matching conversations.' : 'No conversations here yet.'}</p>
     }
     const sorted = [...visible].sort((a, b) => {
       const oa = LEVEL_META[normLevel(a)].order
@@ -2087,23 +2128,13 @@ export default function Viewer({
       return db - da
     })
     const ConvRow = (conv) => {
-      const meta = LEVEL_META[normLevel(conv)]
+      const title = convTitle(conv)
       return (
-        <div key={conv.id} onClick={() => openConversation(conv)}
-          className={`pl-2.5 pr-3 py-2.5 cursor-pointer border-b border-l-4 ${meta.border} bg-white hover:bg-gray-50 transition`}>
-          <div className="flex items-center gap-2">
-            <span className="text-base">{conv.type === 'group' ? '👥' : '👤'}</span>
-            <span className="flex-1 font-medium text-sm text-gray-800 truncate">{convTitle(conv)}</span>
-            {conv.last_message_at && (
-              <span className="text-[10px] text-gray-400 flex-shrink-0">{new Date(conv.last_message_at).toLocaleDateString()}</span>
-            )}
-          </div>
-          <div className="mt-1 ml-7">
-            <span className={`inline-block text-[10px] font-semibold px-1.5 py-0.5 rounded ${meta.badge}`}>
-              {meta.icon} {convLevelName(conv)}
-            </span>
-          </div>
-        </div>
+        <button key={conv.id} onClick={() => openConversation(conv)} className="bc-chat-entry">
+          <span className={`bc-chat-avatar ${conv.type === 'group' ? 'group-avatar' : ''}`}>{conv.type === 'group' ? <Icon name="team" size={17} /> : title.slice(0, 1)}</span>
+          <span className="bc-chat-details"><strong>{title}</strong><small>{conv.last_message || convLevelName(conv)}</small></span>
+          {conv.last_message_at && <time>{new Date(conv.last_message_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time>}
+        </button>
       )
     }
     return ['project', 'folder', 'model'].map(lvl => {
@@ -2112,11 +2143,7 @@ export default function Viewer({
       const meta = LEVEL_META[lvl]
       return (
         <div key={lvl}>
-          <div className="px-3 py-1.5 bg-gray-100 border-b sticky top-0 z-10">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-gray-500">
-              {meta.icon} {meta.header}
-            </span>
-          </div>
+          <div className="bc-chat-scope">{meta.header}</div>
           {items.map(ConvRow)}
         </div>
       )
@@ -2124,16 +2151,56 @@ export default function Viewer({
   }
 
   const pendingCount = modelList.filter(f => modelStatus[f.id] === 'pending').length
-  const overlayVisible = !worldReady || !firstSync
+  const failedModels = modelList.filter(f => modelStatus[f.id] === 'error')
+  const overlayVisible = !!errorMsg || !worldReady || !firstSync
 
   return (
-    <div className="fixed top-[72px] bottom-0 right-0 left-56 z-40 bg-gray-900 flex flex-col">
+    <div className="bc-viewer" aria-label="3D workspace">
       <style>{`[data-thatopen-logo] { display: none !important; }`}</style>
 
-      <div className="flex flex-1 min-h-0">
+      <header className="bc-scene-header">
+        <div>
+          <h2>3D workspace</h2>
+          <p className="bc-muted">{projectName} · {modelList.length} {modelList.length === 1 ? 'model' : 'models'} open</p>
+        </div>
+        {!overlayVisible && (
+          <div className="bc-scene-tools" role="group" aria-label="3D tools">
+            {[
+              ['sectionBox', 'Section box around selection', applySectionBox, sectionActive, !selected],
+              ['cutPlane', 'Place a cutting plane', toggleClipMode, clipMode],
+              [planesVisible ? 'visible' : 'hidden', planesVisible ? 'Hide cutting planes' : 'Show cutting planes', togglePlanesVisible, !planesVisible],
+              ['trash', 'Delete all cutting planes', deleteAllClips],
+              ['exitBox', 'Exit section box', clearSectionBox, undefined, !sectionActive],
+            ].map(([icon, label, action, pressed, disabled]) => (
+              <button type="button" key={icon === 'hidden' ? 'visible' : icon} aria-label={label} aria-pressed={pressed}
+                disabled={disabled} onClick={action}>
+                <Icon name={icon} size={18} />
+                <span aria-hidden="true" className="bc-tool-label">{label}</span>
+              </button>
+            ))}
+            {clipMode && (
+              <div className="bc-cut-hint">
+                Click a surface to cut
+              </div>
+            )}
+          </div>
+        )}
+        <div className="bc-actions">
+          <details className="bc-scene-models">
+            <summary className="bc-button">Models in this view ({modelList.length})<Icon name="down" size={15} /></summary>
+            {modelControls}
+          </details>
+          <button className="bc-button" onClick={onClose}><Icon name="left" size={16} />Model selection</button>
+        </div>
+      </header>
+      <div className="bc-viewer-body">
         {/* 3D viewport */}
-        <div className="flex-1 relative">
+        <div className="bc-viewport">
           <div ref={containerRef} className="absolute inset-0" />
+          {!overlayVisible && !clipMode && !regionMode && !contextMenu && !annotUrl && (
+            <ElementHover canvas={containerRef.current} world={worldRef.current} caster={casterRef.current}
+              files={modelList} activeFileId={activeFileId} selected={selected} />
+          )}
 
           {/* region capture overlay */}
           {regionMode && (
@@ -2182,37 +2249,6 @@ export default function Viewer({
             )}
           </div>
 
-          {/* visualization toolbar */}
-          {!overlayVisible && (
-            <div className="absolute top-4 right-4 flex flex-col gap-1.5 items-end">
-              <button onClick={applySectionBox} title="Section box around selected element"
-                className={`w-9 h-9 rounded shadow flex items-center justify-center text-base ${sectionActive
-                  ? 'bg-blue-700 text-white' : 'bg-white text-gray-700 hover:bg-gray-100'}`}>⬚</button>
-              <button onClick={toggleClipMode} title="Create a cutting plane (click a surface)"
-                className={`w-9 h-9 rounded shadow flex items-center justify-center ${clipMode
-                  ? 'bg-blue-700 text-white' : 'bg-white text-gray-700 hover:bg-gray-100'}`}>
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6">
-                  <circle cx="12" cy="12" r="6.5" />
-                  <path d="M12 5.5 L15 11 L9 11 Z" fill="currentColor" stroke="none" />
-                  <line x1="2" y1="12" x2="22" y2="12" />
-                </svg>
-              </button>
-              <button onClick={togglePlanesVisible} title={planesVisible ? 'Hide cut planes' : 'Show cut planes'}
-                className={`w-9 h-9 rounded shadow flex items-center justify-center text-base ${!planesVisible
-                  ? 'bg-blue-700 text-white' : 'bg-white text-gray-700 hover:bg-gray-100'}`}>
-                {planesVisible ? '👁️' : '🙈'}
-              </button>
-              <button onClick={deleteAllClips} title="Delete all cutting planes"
-                className="w-9 h-9 rounded shadow flex items-center justify-center text-base bg-white text-gray-700 hover:bg-gray-100">🗑</button>
-              <button onClick={clearSectionBox} title="Exit section box"
-                className="w-9 h-9 rounded shadow flex items-center justify-center text-base bg-white text-gray-700 hover:bg-gray-100">⊗</button>
-              {clipMode && (
-                <div className="bg-black/60 text-white text-[11px] px-2 py-1 rounded max-w-[160px] text-right mt-1">
-                  Click a surface to cut
-                </div>
-              )}
-            </div>
-          )}
 
           {!overlayVisible && selected && (
             <div className="absolute top-16 left-4 w-72 flex flex-col gap-2">
@@ -2309,7 +2345,8 @@ export default function Viewer({
             </>
           )}
 
-          {!overlayVisible && !selected && modelList.length > 0 && (
+          {!overlayVisible && failedModels.length > 0 && <div role="alert" className="bc-scene-error">Could not load {failedModels.map(file => file.name).join(', ')}.</div>}
+          {!overlayVisible && !selected && modelList.some(file => modelStatus[file.id] === 'ready') && (
             <div className="absolute bottom-4 left-1/2 -translate-x-1/2 bg-black/60 text-white text-xs px-3 py-1.5 rounded-full">
               {multi ? 'Click an element to select · double-click a model to enter it' : 'Click an element to select it'}
             </div>
@@ -2334,46 +2371,43 @@ export default function Viewer({
         </div>
 
         {/* Side panel */}
-        <div className="w-96 bg-white flex flex-col border-l border-gray-200">
-          <div className="flex border-b">
-            <TabButton id="tasks" label="📋 Tasks" />
-            <TabButton id="chat" label="💬 Chat" />
+        <div className="bc-viewer-panel">
+          <div className="bc-panel-tabs flex border-b">
+            <TabButton id="chat" label="Chat" />
+            <TabButton id="tasks" label="Tasks" />
           </div>
 
           {/* CHAT */}
           {activeTab === 'chat' && (
             selectedConv ? (
               <>
-                <div className="px-3 py-2 border-b bg-blue-700 flex items-center gap-2">
+                <div className="bc-thread-head">
                   <button onClick={() => { setSelectedConv(null); setConvMessages([]); setAttByMsg({}); attByMsgRef.current = {}; clearPending() }}
-                    className="text-white text-lg leading-none">←</button>
+                    disabled={sending} aria-label="Back to conversations">‹</button>
                   <div className="flex-1 min-w-0">
-                    <p className="text-white text-sm font-semibold truncate">
-                      {selectedConv.type === 'group' ? '👥' : '👤'} {convTitle(selectedConv)}
+                    <p className="text-sm font-semibold truncate">
+                      {convTitle(selectedConv)}
                     </p>
-                    <p className="text-blue-200 text-[11px] truncate">
+                    <p className="bc-muted truncate">
                       {convLevelLabel(selectedConv)}
                       {selectedConv.type === 'group' && ` · ${(selectedConv.members || []).length} members`}
                     </p>
                   </div>
                   <button onClick={leaveConversation}
-                    className="text-blue-100 hover:text-white text-xs border border-blue-400 rounded px-2 py-1">Leave</button>
+                    disabled={sending} className="bc-muted">Leave</button>
                 </div>
 
                 <div className="flex-1 overflow-y-auto p-3 space-y-3">
                   {convMessages.map(m => (
-                    <div key={m.id} className="flex flex-col group">
+                    <div key={m.id} className={`bc-message group ${m.sender?.toLowerCase() === userEmail.toLowerCase() ? 'mine' : ''}`}>
                       <div className="flex items-center gap-2 mb-1">
-                        <div className="w-6 h-6 bg-blue-700 rounded-full flex items-center justify-center text-white text-xs font-bold">
-                          {m.sender?.[0]?.toUpperCase() || '?'}
-                        </div>
                         <span className="text-xs font-medium text-blue-700">{memberName(m.sender)}</span>
                         <span className="text-xs text-gray-400">{new Date(m.created_at).toLocaleTimeString()}</span>
                         <button onClick={() => convertMessageToTask(m)}
                           className="opacity-0 group-hover:opacity-100 transition text-[11px] text-gray-500 hover:text-blue-700 border border-gray-200 rounded px-1.5 py-0.5"
                           title="Convert to task">→ Task</button>
                       </div>
-                      <div className="ml-8 bg-gray-100 rounded-lg px-3 py-2 text-sm">
+                      <div className="bc-message-bubble">
                         {m.message}
                         {m.element_name && (
                           <ElementLink elementId={m.element_id} fileId={m.file_id} name={m.element_name} className="mt-1 block" />
@@ -2398,8 +2432,6 @@ export default function Viewer({
                   <div ref={chatEndRef} />
                 </div>
 
-                <ElementChip />
-
                 {pendingFile && (
                   <div className="px-3 py-2 border-t bg-gray-50 flex items-center gap-2">
                     {pendingPreview ? (
@@ -2413,42 +2445,48 @@ export default function Viewer({
                   </div>
                 )}
 
-                <div className="p-3 border-t flex gap-2 items-center">
+                {sendError && <p role="alert" className="bc-send-error">{sendError}</p>}
+                <form className="bc-chat-compose" onSubmit={e => { e.preventDefault(); sendConvMessage() }}>
+                  {selected && (
+                    <div className="bc-compose-element">
+                      <span className="truncate" title={selected.elementName || selected.name}>{selected.elementName || selected.name}</span>
+                      <button type="button" aria-label="Remove linked element" title="Remove linked element"
+                        onClick={() => setSelected(null)}>×</button>
+                    </div>
+                  )}
+                  <MessageInput disabled={sending} value={newConvMessage} onChange={e => setNewConvMessage(e.target.value)}
+                    onPaste={onPasteInput}
+                    placeholder={selected ? 'Message about this element…' : 'Write a message…'}
+                    className="flex-1 border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
                   <input ref={fileInputRef} type="file" className="hidden"
                     accept=".jpg,.jpeg,.png,.gif,.pdf,.dwg,.rvt" onChange={onPickFile} />
                   <div className="relative flex-shrink-0">
-                    <button onClick={() => setCaptureMenuOpen(o => !o)} title="Capture 3D view"
-                      className="bg-gray-100 hover:bg-gray-200 text-gray-700 w-9 h-9 rounded-lg flex items-center justify-center">📷</button>
+                    <button type="button" onClick={() => setCaptureMenuOpen(o => !o)} title="Capture 3D view">Capture</button>
                     {captureMenuOpen && (
                       <>
                         <div className="fixed inset-0 z-40" onClick={() => setCaptureMenuOpen(false)} />
                         <div className="absolute bottom-11 left-0 z-50 bg-white rounded-lg shadow-xl border border-gray-200 py-1 w-44 text-sm">
-                          <button onClick={captureActiveView}
+                          <button type="button" onClick={captureActiveView}
                             className="w-full text-left px-3 py-2 hover:bg-gray-100">🖼️ Active View</button>
-                          <button onClick={startRegionCapture}
+                          <button type="button" onClick={startRegionCapture}
                             className="w-full text-left px-3 py-2 hover:bg-gray-100">✂️ Select Region</button>
                         </div>
                       </>
                     )}
                   </div>
-                  <button onClick={() => fileInputRef.current?.click()} title="Attach file"
-                    className="bg-gray-100 hover:bg-gray-200 text-gray-700 w-9 h-9 rounded-lg flex items-center justify-center text-lg flex-shrink-0">+</button>
-                  <input value={newConvMessage} onChange={e => setNewConvMessage(e.target.value)}
-                    onKeyDown={e => e.key === 'Enter' && sendConvMessage()}
-                    onPaste={onPasteInput}
-                    placeholder={selected ? 'Message about this element...' : 'Type a message...'}
-                    className="flex-1 border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
-                  <button onClick={sendConvMessage}
-                    className="bg-blue-700 text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-blue-800 flex-shrink-0">Send</button>
-                </div>
+                  <button type="button" onClick={() => fileInputRef.current?.click()} title="Attach file">Attach</button>
+                  <button type="submit" disabled={sending || (!newConvMessage.trim() && !pendingFile)}>{sending ? 'Sending…' : 'Send'}</button>
+                </form>
               </>
             ) : (
               <>
-                <div className="px-3 py-2 border-b flex justify-between items-center">
-                  <span className="font-semibold text-gray-700 text-sm">Chat</span>
+                <div className="bc-chat-tools">
+                  <input type="search" aria-label="Search conversations" placeholder="Search…" value={chatQuery} onChange={e => setChatQuery(e.target.value)} />
+                  <button aria-expanded={filterOpen} onClick={() => setFilterOpen(!filterOpen)}>Filter{chatScope ? ' (1)' : ''}</button>
                   <button onClick={() => setShowNewConvModal(true)}
                     className="bg-blue-700 hover:bg-blue-800 text-white px-2.5 py-1 rounded-lg text-xs">+ New</button>
                 </div>
+                {filterOpen && <select aria-label="Conversation level" value={chatScope} onChange={e => setChatScope(e.target.value)} className="bc-chat-level"><option value="">All levels</option><option value="project">Project</option><option value="folder">Folder / discipline</option><option value="model">Model</option></select>}
                 <div className="flex-1 overflow-y-auto">
                   <ConversationList />
                 </div>

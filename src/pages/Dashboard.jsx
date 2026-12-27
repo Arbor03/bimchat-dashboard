@@ -1,9 +1,14 @@
-import { useState, useEffect, useRef } from 'react'
+import TeamAccess from '../components/TeamAccess'
+import { useState, useEffect, useRef, lazy, Suspense } from 'react'
 import axios from 'axios'
 import { PieChart, Pie, Cell, Tooltip, Legend, ResponsiveContainer } from 'recharts'
-import Viewer from './Viewer'
+import { API } from '../api'
+import Icon from '../components/Icon'
+import MessageInput from '../components/MessageInput'
+import ModelBrowser, { ModelToggle } from '../components/ModelBrowser'
+import ProjectArchive from '../components/ProjectArchive'
 
-const API = 'https://bimchat-api-production.up.railway.app'
+const Viewer = lazy(() => import('./Viewer'))
 const COLORS = ['#E74C3C', '#F39C12', '#27AE60']
 const ROLES = ['BIM Manager', 'BIM Coordinator', 'BIM Specialist', 'Architect', 'Structural', 'MEP', 'Client']
 
@@ -20,14 +25,6 @@ function emailFromToken(token) {
     return (payload.email || '').toLowerCase()
   } catch { return '' }
 }
-
-const DownloadIcon = ({ size = 14 }) => (
-  <svg xmlns="http://www.w3.org/2000/svg" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-    <polyline points="7 10 12 15 17 10" />
-    <line x1="12" y1="15" x2="12" y2="3" />
-  </svg>
-)
 
 // Inline input for creating a new folder
 function NewFolderInput({ onCreate, onCancel }) {
@@ -47,17 +44,9 @@ function NewFolderInput({ onCreate, onCancel }) {
   )
 }
 
-// Sidebar navigation item
-const SidebarItem = ({ icon, label, active, onClick, indent = false, right = null }) => (
-  <button onClick={onClick}
-    className={`w-full flex items-center gap-2.5 text-sm rounded-lg transition text-left
-      ${indent ? 'pl-9 pr-3 py-2' : 'px-3 py-2'}
-      ${active
-        ? 'bg-blue-50 text-blue-700 font-medium border-l-[3px] border-blue-700'
-        : 'text-gray-600 hover:bg-gray-100 border-l-[3px] border-transparent'}`}>
-    <span className="text-base leading-none">{icon}</span>
-    <span className="flex-1">{label}</span>
-    {right}
+const SidebarItem = ({ icon, label, active, onClick }) => (
+  <button onClick={onClick} className={active ? 'is-active' : ''} title={label} aria-label={label} aria-current={active ? 'page' : undefined}>
+    <Icon name={icon} /><span className="bc-nav-label">{label}</span>
   </button>
 )
 
@@ -69,12 +58,15 @@ export default function Dashboard({ token, onLogout }) {
   // Single 3D open = [one model]; "Open 3D" = the selected models; while open you
   // add/remove models from the sidebar checkboxes.
   const [viewerFiles, setViewerFiles] = useState(null)
+  const [modelsExpanded, setModelsExpanded] = useState(false)
 
   // Pre-launch selection (checkboxes in the Revit Files panel).
   const [federatedSel, setFederatedSel] = useState(() => new Set())
 
   const [activeTab, setActiveTab] = useState('overview')
-  const [filesExpanded, setFilesExpanded] = useState(false)
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => localStorage.getItem('bimchat.sidebar') === 'collapsed')
+  const [mobileNav, setMobileNav] = useState(false)
+  useEffect(() => { localStorage.setItem('bimchat.sidebar', sidebarCollapsed ? 'collapsed' : 'expanded') }, [sidebarCollapsed])
   const [selectedFile, setSelectedFile] = useState(null)
   const [folders, setFolders] = useState([])
   const [newFolderParent, setNewFolderParent] = useState(undefined)
@@ -89,6 +81,9 @@ export default function Dashboard({ token, onLogout }) {
   const [selectedConv, setSelectedConv] = useState(null)
   const [convMessages, setConvMessages] = useState([])
   const [newConvMessage, setNewConvMessage] = useState('')
+  const [sendingMessage, setSendingMessage] = useState(false)
+  const [sendError, setSendError] = useState('')
+  const sendInFlight = useRef(false)
   const [showScrollBtn, setShowScrollBtn] = useState(false)
   const [showNewConvModal, setShowNewConvModal] = useState(false)
   const [ncType, setNcType] = useState('dm')
@@ -129,6 +124,8 @@ export default function Dashboard({ token, onLogout }) {
       const res = await axios.get(`${API}/projects/${projectId}`, { headers })
       setOpenedProject(res.data)
       setActiveTab('overview')
+      setModelsExpanded(false)
+      setSelectedFile(null); setFolders([]); setNewFolderParent(undefined); setExpandedFolders({}); setMobileNav(false)
       setTasks([]); setUsers([]); setAttachmentsMap({})
       setConversations([]); setSelectedConv(null); setConvMessages([])
       setFederatedSel(new Set())   // reset model selection when switching project
@@ -145,22 +142,58 @@ export default function Dashboard({ token, onLogout }) {
     setViewerFiles(null)
   }
 
+  // Keep the project counters and task list current without reloading the workspace.
+  const [taskRevision, setTaskRevision] = useState(0)
+  const showTasks = !viewerFiles && (activeTab === 'tasks' || activeTab === 'overview')
   useEffect(() => {
-    if (!openedProject) return
-    loadWorkspaceData()
-  }, [openedProject])
-
-  const loadWorkspaceData = async () => {
     if (!projectName) return
-    try {
-      const [tasksRes, usersRes] = await Promise.all([
-        axios.get(`${API}/tasks/${encodeURIComponent(projectName)}`, { headers }),
-        axios.get(`${API}/users/${encodeURIComponent(projectName)}`, { headers })
-      ])
-      setTasks(tasksRes.data)
-      setUsers(usersRes.data)
-    } catch (err) { console.error(err) }
-  }
+    const controller = new AbortController()
+    axios.get(`${API}/users/${encodeURIComponent(projectName)}`, {
+      headers: { Authorization: `Bearer ${token}` }, signal: controller.signal
+    }).then(({ data }) => {
+      if (!controller.signal.aborted) setUsers(data)
+    }).catch(err => { if (!controller.signal.aborted) console.error(err.message) })
+    return () => controller.abort()
+  }, [projectName, openedProject?.id, token])
+
+  useEffect(() => {
+    if (!projectName || !showTasks) return
+    const controller = new AbortController()
+    let busy = false
+    let timer
+    const refresh = async () => {
+      if (busy || controller.signal.aborted) return
+      clearTimeout(timer)
+      if (document.hidden || !navigator.onLine) return
+      busy = true
+      let delay = 5000
+      try {
+        const { data } = await axios.get(`${API}/tasks/${encodeURIComponent(projectName)}`, {
+          headers: { Authorization: `Bearer ${token}` }, signal: controller.signal, timeout: 15000
+        })
+        if (!controller.signal.aborted && Array.isArray(data)) {
+          setTasks(previous => JSON.stringify(previous) === JSON.stringify(data) ? previous : data)
+        }
+      } catch {
+        delay = 15000
+      } finally {
+        busy = false
+        if (!controller.signal.aborted && !document.hidden && navigator.onLine)
+          timer = setTimeout(refresh, delay)
+      }
+    }
+    document.addEventListener('visibilitychange', refresh)
+    window.addEventListener('focus', refresh)
+    window.addEventListener('online', refresh)
+    refresh()
+    return () => {
+      controller.abort()
+      clearTimeout(timer)
+      document.removeEventListener('visibilitychange', refresh)
+      window.removeEventListener('focus', refresh)
+      window.removeEventListener('online', refresh)
+    }
+  }, [projectName, openedProject?.id, token, activeTab, showTasks, taskRevision])
 
   // ---------- conversations ----------
   const loadConversations = async () => {
@@ -174,6 +207,7 @@ export default function Dashboard({ token, onLogout }) {
   useEffect(() => { if (openedProject) loadConversations() }, [openedProject])
 
   const openConversation = async (conv) => {
+    setSendError('')
     setSelectedConv(conv)
     try {
       const res = await axios.get(`${API}/conversations/${conv.id}/messages`, { headers })
@@ -202,15 +236,26 @@ export default function Dashboard({ token, onLogout }) {
   }, [activeTab, openedProject, token])
 
   const sendConvMessage = async () => {
-    if (!newConvMessage.trim() || !selectedConv) return
+    if (sendInFlight.current || !newConvMessage.trim() || !selectedConv) return
+    sendInFlight.current = true
+    setSendingMessage(true)
+    setSendError('')
     try {
-      await axios.post(`${API}/conversations/${selectedConv.id}/messages`,
-        { message: newConvMessage }, { headers })
+      const { data } = await axios.post(`${API}/conversations/${selectedConv.id}/messages`,
+        { message: newConvMessage.trim() }, { headers })
+      if (!data.id) throw new Error('The server did not confirm the message.')
       setNewConvMessage('')
-      const res = await axios.get(`${API}/conversations/${selectedConv.id}/messages`, { headers })
-      setConvMessages(res.data)
-      loadAttachments(res.data)
-    } catch (err) { console.error(err) }
+      try {
+        const res = await axios.get(`${API}/conversations/${selectedConv.id}/messages`, { headers })
+        setConvMessages(res.data)
+        loadAttachments(res.data)
+      } catch { setSendError('Message sent. Waiting for the conversation to refresh.') }
+    } catch (err) {
+      setSendError('Message could not be sent. ' + (err.response?.data?.error || err.message))
+    } finally {
+      sendInFlight.current = false
+      setSendingMessage(false)
+    }
   }
 
   const createConversation = async () => {
@@ -256,8 +301,7 @@ export default function Dashboard({ token, onLogout }) {
     if (!confirm('Create a task from this message?')) return
     try {
       await axios.post(`${API}/tasks/from-message`, { message_id: m.id }, { headers })
-      const res = await axios.get(`${API}/tasks/${encodeURIComponent(projectName)}`, { headers })
-      setTasks(res.data)
+      setTaskRevision(value => value + 1)
       alert('Task created.')
     } catch (err) { alert('Failed: ' + (err.response?.data?.error || err.message)) }
   }
@@ -477,23 +521,25 @@ export default function Dashboard({ token, onLogout }) {
     const ids = [...federatedSel]
     if (ids.length === 0) return
     const chosen = (openedProject.files || [])
-      .filter(f => ids.includes(f.id))
+      .filter(f => ids.includes(f.id) && isOnWeb(f))
       .map(f => ({ id: f.id, name: f.file_name }))
-    setViewerFiles(chosen)
+    if (chosen.length) setViewerFiles(chosen)
   }
 
   // open a single model directly in 3D
-  const open3D = (f) => setViewerFiles([{ id: f.id, name: f.file_name }])
+  const open3D = (f) => { if (isOnWeb(f)) setViewerFiles([{ id: f.id, name: f.file_name }]) }
 
   // is a model currently in the open 3D scene?
-  const inScene = (id) => (viewerFiles || []).some(x => x.id === id)
 
   // add/remove a model from the live scene (only meaningful while 3D is open)
   const toggleSceneModel = (f) => {
+    if (!f || (!isOnWeb(f) && !viewerFiles?.some(file => file.id === f.id))) return
+    setActiveTab('models')
+    setMobileNav(false)
     setViewerFiles(prev => {
-      if (!prev) return prev
+      if (!prev) return [{ id: f.id, name: f.file_name }]
       return prev.some(x => x.id === f.id)
-        ? prev.filter(x => x.id !== f.id)
+        ? (prev.length === 1 ? null : prev.filter(x => x.id !== f.id))
         : [...prev, { id: f.id, name: f.file_name }]
     })
   }
@@ -554,26 +600,36 @@ export default function Dashboard({ token, onLogout }) {
     { name: 'Closed', value: stats.closed },
   ]
 
+  const navigate = tab => { setActiveTab(tab); setViewerFiles(null); setMobileNav(false); setModelsExpanded(false) }
+  const toggleModelMenu = () => {
+    setModelsExpanded(sidebarCollapsed || !modelsExpanded)
+    setSidebarCollapsed(false)
+    setActiveTab('models')
+  }
+  const pages = {
+    overview: ['Overview', 'Your project at a glance.'],
+    archive: ['Project files', 'Models, drawings, reports and supporting documents in one place.'],
+    models: ['3D Models', 'Select one or more published models to open together.'],
+    documentation: ['Documentation', 'Track the documents and drawings your project needs to deliver.'],
+    tasks: ['Tasks', 'Follow assignments, progress and outstanding work.'],
+    chat: ['Conversations', 'Discuss the project, folders and models with your team.'],
+    members: ['Team', 'The people collaborating on this project.'],
+    files: ['Linked models & folders', 'Organize the models linked from Revit.'],
+    settings: ['Settings', 'Project preferences.'],
+  }
   return (
-    <div className={`bg-gray-100 ${viewerFiles ? 'h-screen overflow-hidden' : 'min-h-screen'}`}>
-      <div className="bg-blue-700 text-white px-6 h-[72px] flex justify-between items-center shadow">
-        <div>
-          <h1 className="text-2xl font-bold">BIM Chat Dashboard</h1>
-          {openedProject ? (
-            <p className="text-blue-200 text-sm">📁 {openedProject.name}</p>
-          ) : (
-            <p className="text-blue-200 text-sm">Select a project to begin</p>
-          )}
-        </div>
-        <button onClick={onLogout} className="bg-blue-600 hover:bg-blue-500 px-4 py-1 rounded-lg text-sm transition">
-          Logout
-        </button>
-      </div>
+    <div className={['bc-app', sidebarCollapsed ? 'is-collapsed' : '', mobileNav ? 'is-mobile-nav-open' : ''].join(' ')}>
+      <header className="bc-header">
+        {openedProject && <button className="bc-icon-button bc-mobile-menu" aria-label="Open project menu" aria-expanded={mobileNav} onClick={() => setMobileNav(!mobileNav)}><Icon name="menu" /></button>}
+        <button className="bc-brand" onClick={closeProject} aria-label="BIM Link projects"><span className="bc-brand-mark">B</span><span className="bc-brand-word">BIM Link</span></button>
+        <div className="bc-project-title">{openedProject?.name || 'Your workspace'}</div>
+        <div className="bc-user"><span className="bc-avatar">{userEmail[0]?.toUpperCase() || 'B'}</span><span className="bc-user-email">{userEmail}</span><button onClick={onLogout} className="bc-button" aria-label="Sign out"><Icon name="logout" size={16} /><span>Sign out</span></button></div>
+      </header>
 
       {!openedProject && (
-        <div className="p-6">
+        <div className="bc-projects-home">
           <div className="flex justify-between items-center mb-4">
-            <h2 className="text-xl font-bold text-gray-700">My Projects</h2>
+            <h2 className="text-xl font-bold text-gray-700">Projects</h2>
             <button onClick={() => setShowNewProjectModal(true)}
               className="bg-blue-700 hover:bg-blue-800 text-white px-4 py-2 rounded-lg text-sm font-medium">
               + New Project
@@ -606,8 +662,8 @@ export default function Dashboard({ token, onLogout }) {
                     <p className="text-sm text-gray-600 mb-3 line-clamp-2">{p.description}</p>
                   )}
                   <div className="flex gap-4 text-xs text-gray-500 border-t pt-2">
-                    <span>👥 {p.member_count} members</span>
-                    <span>📋 {p.task_count} tasks</span>
+                    <span>👥 {p.member_count ?? 0} members</span>
+                    <span>📋 {p.task_count ?? 0} tasks</span>
                   </div>
                   <div className="mt-2 text-xs text-gray-400">
                     Your role: <span className="font-medium text-blue-700">{p.my_role || 'Member'}</span>
@@ -620,98 +676,36 @@ export default function Dashboard({ token, onLogout }) {
       )}
 
       {openedProject && (
-        <div className="flex" style={{ minHeight: 'calc(100vh - 72px)' }}>
-          {/* ---------- LEFT SIDEBAR ---------- */}
-          <aside className="w-56 bg-white border-r flex-shrink-0 flex flex-col py-3 px-2">
-            <button onClick={closeProject}
-              className="flex items-center gap-2 text-sm text-gray-600 hover:bg-gray-100 rounded-lg px-3 py-2 mb-3">
-              ← Projects
-            </button>
-
-            <nav className="flex flex-col gap-0.5">
-              <SidebarItem icon="📊" label="Overview" active={activeTab === 'overview'}
-                onClick={() => setActiveTab('overview')} />
-              <SidebarItem icon="📋" label="Tasks" active={activeTab === 'tasks'}
-                onClick={() => setActiveTab('tasks')} />
-
-              <SidebarItem icon="💬" label="Chat"
-                active={activeTab === 'chat'}
-                onClick={() => setActiveTab('chat')} />
-
-              <SidebarItem icon="👥" label="Members" active={activeTab === 'members'}
-                onClick={() => setActiveTab('members')} />
-              <SidebarItem icon="📐" label="Revit Files"
-                active={activeTab === 'files'}
-                onClick={() => { setActiveTab('files'); setFilesExpanded(v => !v) }}
-                right={(openedProject.files?.length > 0 || folders.length > 0)
-                  ? <span className="text-gray-400 text-xs">{filesExpanded ? '▾' : '▸'}</span>
-                  : null} />
-              {filesExpanded && (() => {
-                const allFiles = openedProject.files || []
-                const rootFolders = folders.filter(f => f.parent_id === null)
-                const childFolders = (pid) => folders.filter(f => f.parent_id === pid)
-                const filesIn = (folderId) => allFiles.filter(f => f.folder_id === folderId)
-                const noFolder = allFiles.filter(f => !f.folder_id)
-
-                const SbFile = ({ f, level }) => {
-                  const onWeb = isOnWeb(f)
-                  return (
-                    <div className={`flex items-center gap-1.5 pr-2 py-1 rounded text-sm cursor-pointer
-                      ${selectedFile?.id === f.id ? 'bg-blue-50 text-blue-700' : 'text-gray-600 hover:bg-gray-100'}`}
-                      style={{ paddingLeft: 12 + level * 12 }}>
-                      {viewerFiles ? (
-                        <input type="checkbox" checked={inScene(f.id)} disabled={!onWeb}
-                          onChange={() => toggleSceneModel(f)}
-                          title={onWeb ? 'Add / remove from the 3D scene' : 'Not on web yet'}
-                          className="w-3.5 h-3.5 accent-blue-700 disabled:opacity-40 disabled:cursor-not-allowed" />
-                      ) : (
-                        <button onClick={(e) => { e.stopPropagation(); open3D(f) }}
-                          title="Open 3D" className="text-sm leading-none hover:scale-110 transition">🧊</button>
-                      )}
-                      <span onClick={() => { setSelectedFile(f); setActiveTab('files') }}
-                        className="flex-1 truncate text-xs" title={f.file_name}>{f.file_name}</span>
-                    </div>
-                  )
-                }
-
-                const SbFolder = ({ folder, level }) => {
-                  const isOpen = expandedFolders['sb-' + folder.id] !== false
-                  const toggle = () => setExpandedFolders(prev => ({ ...prev, ['sb-' + folder.id]: prev['sb-' + folder.id] === false ? true : false }))
-                  return (
-                    <div>
-                      <div className="flex items-center gap-1 py-1 rounded text-xs text-gray-600 hover:bg-gray-100 cursor-pointer"
-                        style={{ paddingLeft: 6 + level * 12 }} onClick={toggle}>
-                        <span className="text-gray-400 w-3">{isOpen ? '▾' : '▸'}</span>
-                        <span>📁</span>
-                        <span className="flex-1 truncate font-medium">{folder.name}</span>
-                      </div>
-                      {isOpen && (
-                        <>
-                          {filesIn(folder.id).map(f => <SbFile key={f.id} f={f} level={level + 1} />)}
-                          {childFolders(folder.id).map(cf => <SbFolder key={cf.id} folder={cf} level={level + 1} />)}
-                        </>
-                      )}
-                    </div>
-                  )
-                }
-
-                return (
-                  <div className="mb-1">
-                    {rootFolders.map(rf => <SbFolder key={rf.id} folder={rf} level={0} />)}
-                    {noFolder.map(f => <SbFile key={f.id} f={f} level={0} />)}
-                  </div>
-                )
-              })()}
-
-              <div className="border-t my-2 mx-2" />
-
-              <SidebarItem icon="⚙️" label="Settings" active={activeTab === 'settings'}
-                onClick={() => setActiveTab('settings')} />
+        <div className="bc-project-layout">
+          {mobileNav && <button className="bc-drawer-shade" aria-label="Close project menu" onClick={() => setMobileNav(false)} />}
+          <aside className="bc-sidebar">
+            <button className="bc-mobile-nav-close" onClick={() => setMobileNav(false)}><Icon name="close" /><span>Close menu</span></button>
+            <button className="bc-collapse" onClick={() => setSidebarCollapsed(value => !value)} aria-label={sidebarCollapsed ? 'Expand menu' : 'Collapse menu'} title={sidebarCollapsed ? 'Expand menu' : 'Collapse menu'} aria-expanded={!sidebarCollapsed}><Icon name={sidebarCollapsed ? 'right' : 'left'} /><span className="bc-nav-label">Collapse menu</span></button>
+            <nav aria-label="Project navigation">
+              <SidebarItem icon="overview" label="Overview" active={activeTab === 'overview' && !viewerFiles} onClick={() => navigate('overview')} />
+              <SidebarItem icon="folder" label="Project files" active={['archive','files'].includes(activeTab) && !viewerFiles} onClick={() => navigate('archive')} />
+              <div>
+                <button aria-label="3D Models" title="3D Models" aria-expanded={modelsExpanded && !sidebarCollapsed} aria-controls="project-model-menu" className={activeTab === 'models' || viewerFiles ? 'is-active' : ''} onClick={toggleModelMenu}>
+                  <Icon name="model" /><span className="bc-nav-label">3D Models</span><span className="bc-nav-label ml-auto"><Icon name={modelsExpanded ? 'down' : 'right'} size={14} /></span>
+                </button>
+                {modelsExpanded && !sidebarCollapsed && <div id="project-model-menu" className="bc-model-submenu">
+                  {(openedProject.files || []).map(file => <ModelToggle key={file.id} file={file} open={!!viewerFiles?.some(item => item.id === file.id)} onToggle={toggleSceneModel} showName />)}
+                  {!openedProject.files?.length && <p className="bc-muted">No linked models.</p>}
+                </div>}
+              </div>
+              <SidebarItem icon="document" label="Documentation" active={activeTab === 'documentation' && !viewerFiles} onClick={() => navigate('documentation')} />
+              <SidebarItem icon="tasks" label="Tasks" active={activeTab === 'tasks' && !viewerFiles} onClick={() => navigate('tasks')} />
+              <SidebarItem icon="chat" label="Conversations" active={activeTab === 'chat' && !viewerFiles} onClick={() => navigate('chat')} />
+              <SidebarItem icon="team" label="Team" active={activeTab === 'members' && !viewerFiles} onClick={() => navigate('members')} />
+              <SidebarItem icon="settings" label="Settings" active={activeTab === 'settings' && !viewerFiles} onClick={() => navigate('settings')} />
             </nav>
+            <button className="bc-back-projects" onClick={closeProject} title="All projects"><Icon name="left" /><span className="bc-nav-label">All projects</span></button>
           </aside>
-
-          {/* ---------- MAIN CONTENT ---------- */}
-          <main className="flex-1 p-6 overflow-x-auto">
+          <main className="bc-main" inert={viewerFiles || mobileNav ? true : undefined}>
+            <div className="bc-page-heading"><div><h1>{pages[activeTab]?.[0]}</h1><p>{pages[activeTab]?.[1]}</p></div></div>
+            {activeTab === 'archive' && <ProjectArchive key={openedProject.id} projectId={openedProject.id} token={token} onModels={() => { setSelectedFile(null); navigate('files') }} />}
+            {activeTab === 'models' && <ModelBrowser key={openedProject.id} files={openedProject.files || []} folders={folders} selected={federatedSel} onToggle={toggleFederated} onSelect={setFederatedSel} onClear={clearFederated} onOpen={openFederated} onOpenOne={open3D} onManage={() => { setSelectedFile(null); navigate('files') }} />}
+            {activeTab === 'documentation' && <div className="bc-surface bc-empty"><Icon name="document" size={38} /><h3>Your deliverable register</h3><p>Deliverables have not been set up for this project. Browse the existing drawings, reports and supporting documents in Project files.</p><button className="bc-button is-primary" onClick={() => navigate('archive')}>Browse project files</button></div>}
             {activeTab === 'overview' && (
               <div>
                 <div className="grid grid-cols-3 gap-4 mb-6">
@@ -775,7 +769,7 @@ export default function Dashboard({ token, onLogout }) {
             )}
 
             {activeTab === 'tasks' && (
-              <div className="bg-white rounded-xl shadow overflow-hidden">
+              <div className="bc-task-table bg-white rounded-xl shadow">
                 <table className="w-full text-sm">
                   <thead className="bg-gray-50 border-b">
                     <tr>
@@ -797,7 +791,7 @@ export default function Dashboard({ token, onLogout }) {
                             task.status === 'Open' ? 'bg-red-100 text-red-600' :
                             task.status === 'InProgress' ? 'bg-yellow-100 text-yellow-600' :
                             'bg-green-100 text-green-600'
-                          }`}>{task.status}</span>
+                          }`}>{task.status === 'InProgress' ? 'In Progress' : task.status}</span>
                         </td>
                         <td className="px-4 py-3 text-gray-500">{new Date(task.created_at).toLocaleDateString()}</td>
                       </tr>
@@ -809,9 +803,9 @@ export default function Dashboard({ token, onLogout }) {
             )}
 
             {activeTab === 'chat' && (
-              <div className="flex gap-4" style={{ height: '75vh' }}>
+              <div className="bc-chat-layout">
                 {/* conversation list */}
-                <div className="w-72 bg-white rounded-xl shadow flex flex-col overflow-hidden">
+                <div className="bc-chat-list bg-white rounded-xl shadow flex flex-col overflow-hidden">
                   <div className="p-3 border-b flex justify-between items-center">
                     <h2 className="font-semibold text-gray-700">Chat</h2>
                     <button onClick={() => {
@@ -952,19 +946,19 @@ export default function Dashboard({ token, onLogout }) {
                         </button>
                       )}
 
-                      <div className="p-3 border-t flex gap-2 items-center">
+                      {sendError && <p role="alert" className="bc-send-error">{sendError}</p>}
+                      <form className="p-3 border-t flex gap-2 items-center" onSubmit={e => { e.preventDefault(); sendConvMessage() }}>
                         <input type="file" ref={convFileRef} onChange={handleConvFileSelect} accept=".jpg,.jpeg,.png,.gif,.pdf,.dwg,.rvt" style={{ display: 'none' }} />
-                        <button onClick={() => convFileRef.current?.click()} disabled={uploading}
+                        <button type="button" onClick={() => convFileRef.current?.click()} disabled={uploading}
                           className="bg-gray-200 hover:bg-gray-300 text-gray-700 w-10 h-10 rounded-lg text-xl font-bold transition disabled:opacity-50">
                           {uploading ? '⏳' : '+'}
                         </button>
-                        <input value={newConvMessage} onChange={e => setNewConvMessage(e.target.value)}
-                          onKeyDown={e => e.key === 'Enter' && sendConvMessage()}
+                        <MessageInput disabled={sendingMessage} value={newConvMessage} onChange={e => setNewConvMessage(e.target.value)}
                           onPaste={handlePaste}
                           placeholder="Type a message..."
                           className="flex-1 border border-gray-300 rounded-lg px-4 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
-                        <button onClick={sendConvMessage} className="bg-blue-700 text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-blue-800 transition">Send</button>
-                      </div>
+                        <button type="submit" disabled={sendingMessage || !newConvMessage.trim()} className="bg-blue-700 text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-blue-800 transition">{sendingMessage ? 'Sending…' : 'Send'}</button>
+                      </form>
                     </>
                   ) : (
                     <div className="flex-1 flex items-center justify-center text-gray-400">Select a conversation, or start a new one</div>
@@ -973,7 +967,8 @@ export default function Dashboard({ token, onLogout }) {
               </div>
             )}
 
-            {activeTab === 'members' && (
+            {activeTab === 'members' && import.meta.env.VITE_TEAM_ACCESS === '1' && <TeamAccess key={openedProject.id} token={token} endpoint={API+'/projects/'+openedProject.id+'/team-access'}/>}
+            {activeTab === 'members' && import.meta.env.VITE_TEAM_ACCESS !== '1' && (
               <div className="bg-white rounded-xl shadow p-6">
                 <div className="flex justify-between items-center mb-4">
                   <h3 className="text-lg font-semibold text-gray-700">👥 Team Members</h3>
@@ -1048,7 +1043,7 @@ export default function Dashboard({ token, onLogout }) {
                   </div>
 
                   <p className="text-xs text-gray-500 mb-3">
-                    Zgjidh disa modele (checkbox) per t'i hapur bashke ne nje pamje 3D (federated). Vetem modelet ne web mund te zgjidhen.
+                    Manage the models linked from Revit. Select published models to open them together in 3D.
                   </p>
 
                   {newFolderParent === null && (
@@ -1167,7 +1162,7 @@ export default function Dashboard({ token, onLogout }) {
       )}
 
       {/* ---------- FEDERATED SELECTION BAR ---------- */}
-      {openedProject && federatedSel.size > 0 && !viewerFiles && (
+      {openedProject && activeTab === 'files' && federatedSel.size > 0 && !viewerFiles && (
         <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-40 bg-white rounded-full shadow-xl border border-gray-200 flex items-center gap-3 pl-5 pr-3 py-2">
           <span className="text-sm text-gray-700">
             <span className="font-bold text-blue-700">{federatedSel.size}</span> model(s) selected
@@ -1343,7 +1338,7 @@ export default function Dashboard({ token, onLogout }) {
 
       {/* Live 3D scene (single or multiple models, added/removed from the sidebar) */}
       {viewerFiles && (
-        <Viewer
+        <Suspense fallback={<div className="bc-viewer bc-empty" role="status"><Icon name="model" size={34} /><h3>Opening 3D workspace…</h3><p>The viewer is loading.</p><button className="bc-button" onClick={() => setViewerFiles(null)}>Back to models</button></div>}><Viewer
           files={viewerFiles}
           projectName={openedProject.name}
           projectId={openedProject.id}
@@ -1351,8 +1346,9 @@ export default function Dashboard({ token, onLogout }) {
           projectFiles={openedProject.files || []}
           projectMembers={openedProject.members || []}
           token={token}
-          onClose={() => setViewerFiles(null)}
-        />
+          onClose={() => { setViewerFiles(null); setActiveTab('models') }}
+          modelControls={<ModelBrowser scene files={openedProject.files || []} folders={folders} selected={new Set(viewerFiles.map(file => file.id))} onToggle={id => toggleSceneModel(openedProject.files.find(file => file.id === id))} />}
+        /></Suspense>
       )}
     </div>
   )

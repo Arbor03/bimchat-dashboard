@@ -1,0 +1,32 @@
+const paths = {
+  device: 'M3 3h18v13H3z M8 21h8 M12 16v5',
+  more: 'M5 12h.01 M12 12h.01 M19 12h.01',
+  rename: 'm15 3 6 6 M3 21l5-1L21 7l-4-4L4 16z',
+  share: 'M18 8a3 3 0 1 0 0-6 3 3 0 0 0 0 6 M6 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6 M18 22a3 3 0 1 0 0-6 3 3 0 0 0 0 6 M8 10l7-4 M8 14l7 4',
+  trash: 'M3 6h18 M9 6V3h6v3 M5 6l1 15h12l1-15 M10 10v7 M14 10v7',
+  overview: 'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
+  folder: 'M3 5h6l2 2h10v13H3z',
+  folderOpen: 'M3 10V5h6l2 2h9v3 M3 10h19l-3 10H3z',
+  model: 'm12 2 9 5v10l-9 5-9-5V7z M3 7l9 5 9-5 M12 12v10 M7.5 4.5l9 5',
+  sectionBox: 'm12 3 8 4.5v9L12 21l-8-4.5v-9z M4 7.5l8 4.5 8-4.5 M12 12v9 M4 16.5l3-1.7m2.5-1.4 2.5-1.4',
+  cutPlane: 'm3 13 12-7 6 4-12 7z M7 8V4h10v2 M17 14v6H7v-4',
+  visible: 'M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0z',
+  hidden: 'M3 3l18 18 M9 5.5a12 12 0 0 1 3-.5c6.5 0 10 7 10 7a20 20 0 0 1-3.2 4 M6 7C3.5 9 2 12 2 12s3.5 7 10 7c1.6 0 3.1-.4 4.5-1.1',
+  exitBox: 'm10 3 7 4v3 M3 7l7-4 M3 7l7 4 7-4 M3 7v10l7 4 M10 11v10 M13 15h9m-3-3 3 3-3 3',
+  document: 'M7 3h8l4 4v14H5V3h2 M14 3v5h5 M8 12h8 M8 16h8',
+  tasks: 'M9 5h12v15H3V5h2 M7 3h10v4H7z M6 12l2 2 4-4 M14 12h4 M6 17h12',
+  chat: 'M4 3h16v14H9l-5 4z M8 7h8 M8 11h5',
+  team: 'M16 21v-3a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v3 M9 10a4 4 0 1 0 0-8 4 4 0 0 0 0 8 M17 3a4 4 0 0 1 0 8 M22 21v-3a4 4 0 0 0-3-4',
+  settings: 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8 M12 2v3 M12 19v3 M2 12h3 M19 12h3 M5 5l2 2 M17 17l2 2 M5 19l2-2 M17 7l2-2',
+  left: 'm14 5-7 7 7 7', right: 'm9 5 7 7-7 7', down: 'm5 9 7 7 7-7',
+  plus: 'M12 5v14 M5 12h14', minus: 'M5 12h14', close: 'm6 6 12 12 M18 6 6 18',
+  search: 'M10 3a7 7 0 1 0 0 14 7 7 0 0 0 0-14 M15 15l6 6',
+  download: 'M12 3v12 M7 10l5 5 5-5 M4 16v5h16v-5',
+  history: 'M3 11a9 9 0 1 1 3 8 M3 4v7h7 M12 7v5l3 2',
+  menu: 'M3 6h18 M3 12h18 M3 18h18',
+  logout: 'M10 4H4v16h6 M9 12h12 M16 7l5 5-5 5',
+  refresh: 'M20 8a8 8 0 1 0 0 8 M20 3v5h-5',
+}
+export default function Icon({ name, size = 20, ...props }) {
+  return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" {...props}><path d={paths[name] || paths.document} /></svg>
+}

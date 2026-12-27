@@ -1,7 +1,7 @@
-import { useState } from 'react'
+import { useState, lazy, Suspense } from 'react'
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
 import Login from './pages/Login.jsx'
-import Dashboard from './pages/Dashboard.jsx'
+const Dashboard = lazy(() => import('./pages/Dashboard.jsx'))
 
 function App() {
   const [token, setToken] = useState(localStorage.getItem('token') || '')
@@ -14,7 +14,7 @@ function App() {
   }
 
   return (
-    <BrowserRouter>
+    <Suspense fallback={<div className="bc-empty" role="status">Loading your workspace…</div>}><BrowserRouter>
       <Routes>
         <Route path="/" element={<Dashboard token={token} onLogout={() => {
           localStorage.removeItem('token')
@@ -22,7 +22,7 @@ function App() {
         }} />} />
         <Route path="*" element={<Navigate to="/" />} />
       </Routes>
-    </BrowserRouter>
+    </BrowserRouter></Suspense>
   )
 }
 
