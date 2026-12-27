@@ -3,6 +3,7 @@ import {API} from '../api'
 import './ModelHistory.css'
 
 export default function ModelHistory({models,token,chosen,change,loaded,status}){
+ const [pending,ask]=useState(null)
  const [open,toggle]=useState(false),[items,update]=useState(null),[error,fail]=useState(false)
  const [id,select]=useState(models[0]?.id),[tick,reload]=useState(0)
  const file=models.find(m=>m.id===id)||models[0]
@@ -20,25 +21,30 @@ export default function ModelHistory({models,token,chosen,change,loaded,status})
  if(!file)return null
  const pinned=models.filter(f=>chosen[f.id])
  function go(v){
-  if(!confirm('Reload the 3D workspace? Unsaved drafts, cuts and selections will close.'))return
+  if(pending?.fid!==fid)return
   const next={...chosen}
   if(v)next[fid]=v
   else delete next[fid]
   change(next)
  }
  return <div className="mv-root">
- <button className="bc-button" aria-expanded={open} onClick={()=>toggle(!open)}>Version history{pinned.length?' · '+pinned.map(f=>'v'+chosen[f.id]).join(', '):''}</button>
+ <button className="bc-button" aria-expanded={open} onClick={()=>{ask(null);toggle(!open)}}>Version history{pinned.length?' · '+pinned.map(f=>'v'+chosen[f.id]).join(', '):''}</button>
  {open&&<section className="mv-card" aria-label="Model version history">
  <header><strong>Model version history</strong><button onClick={()=>toggle(false)} aria-label="Close history">✕</button></header>
- <select aria-label="Model history file" value={fid} onChange={e=>{update(null);select(models.find(x=>String(x.id)===e.target.value).id)}}>
+ <select aria-label="Model history file" value={fid} onChange={e=>{ask(null);update(null);select(models.find(x=>String(x.id)===e.target.value).id)}}>
  {models.map(f=><option key={f.id} value={f.id}>{f.name}</option>)}</select>
  <div className="mv-row"><button onClick={()=>reload(tick+1)}>Refresh</button>
- {chosen[fid]&&<button onClick={()=>go(null)}>Return to latest</button>}</div>
- {error?<p role="alert">Unable to load history. Check access and refresh.</p>:!items?<p>Loading versions…</p>:!items.length?<p>No published versions yet.</p>:items.map(v=>{
+ {chosen[fid]&&<button onClick={()=>ask({fid,v:null})}>Return to latest</button>}</div>
+ {pending?.fid===fid?<article role="alert">
+ <strong>Open {pending.v?'v'+pending.v:'the latest version'}?</strong>
+ <p>Reloading the workspace closes unsaved drafts, cuts and selections.</p>
+ <button onClick={()=>ask(null)}>Cancel</button>
+ <button onClick={()=>go(pending.v)}>Reload workspace</button>
+ </article>:error?<p role="alert">Unable to load history. Check access and refresh.</p>:!items?<p>Loading versions…</p>:!items.length?<p>No published versions yet.</p>:items.map(v=>{
  const active=status[fid]==='ready'&&v.version===loaded.current[fid]
  return <article key={v.version} className={active?'mv-active':''}>
  <div className="mv-row"><strong>v{v.version}{v.latest?' · Latest':''}</strong>
- {active?<b>Viewing</b>:<button onClick={()=>go(v.version)}>Open v{v.version}</button>}</div>
+ {active?<b>Viewing</b>:<button onClick={()=>ask({fid,v:v.version})}>Open v{v.version}</button>}</div>
  <p>{v.publishedAt?new Date(v.publishedAt).toLocaleString():'Unknown date'}</p>
  <p>{v.publisher||'Existing publication'} · {v.mapped.toLocaleString()} mapped elements</p>
  </article>})}
