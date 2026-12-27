@@ -1,4 +1,5 @@
 import Invitations from '../components/Invitations'
+import Warnings from '../components/Warnings'
 import TimeReport from '../components/TimeReport'
 import Register from '../components/Register'
 import TeamAccess from '../components/TeamAccess'
@@ -635,6 +636,7 @@ export default function Dashboard({ token, onLogout }) {
     overview: ['Overview', 'Your project at a glance.'],
     archive: ['Project files', 'Models, drawings, reports and supporting documents in one place.'],
     models: ['3D Models', 'Select one or more published models to open together.'],
+    warnings: ['Warning Manager','Review Revit warnings and model health.'],
     time: ['Time tracking','Review hours by member, model, activity and day.'],
     documentation: ['Documentation', 'Track the documents and drawings your project needs to deliver.'],
     tasks: ['Tasks', 'Follow assignments, progress and outstanding work.'],
@@ -720,6 +722,7 @@ export default function Dashboard({ token, onLogout }) {
                   {!openedProject.files?.length && <p className="bc-muted">No linked models.</p>}
                 </div>}
               </div>
+              <SidebarItem icon="document" label="Warning Manager" active={activeTab === 'warnings' && !viewerFiles} onClick={() => navigate('warnings')} />
               <SidebarItem icon="document" label="Time tracking" active={activeTab === 'time' && !viewerFiles} onClick={() => navigate('time')} />
               <SidebarItem icon="document" label="Documentation" active={activeTab === 'documentation' && !viewerFiles} onClick={() => navigate('documentation')} />
               <SidebarItem icon="tasks" label="Tasks" active={activeTab === 'tasks' && !viewerFiles} onClick={() => navigate('tasks')} />
@@ -733,6 +736,7 @@ export default function Dashboard({ token, onLogout }) {
             <div className="bc-page-heading"><div><h1>{pages[activeTab]?.[0]}</h1><p>{pages[activeTab]?.[1]}</p></div></div>
             {activeTab === 'archive' && <ProjectArchive key={openedProject.id} projectId={openedProject.id} token={token} onModels={() => { setSelectedFile(null); navigate('files') }} />}
             {activeTab === 'models' && <ModelBrowser key={openedProject.id} files={openedProject.files || []} folders={folders} selected={federatedSel} onToggle={toggleFederated} onSelect={setFederatedSel} onClear={clearFederated} onOpen={openFederated} onOpenOne={open3D} onManage={() => { setSelectedFile(null); navigate('files') }} />}
+            {activeTab === 'warnings' && <Warnings key={openedProject.id} projectId={openedProject.id} token={token} />}
             {activeTab === 'time' && <TimeReport key={openedProject.id} projectId={openedProject.id} token={token} />}
             {activeTab === 'documentation' && <Register key={openedProject.id} projectId={openedProject.id} token={token} tasks={tasks} refreshTasks={()=>setTaskRevision(n=>n+1)} jump={jump?.project===openedProject.id?jump:null}/>}
             {activeTab === 'overview' && (
