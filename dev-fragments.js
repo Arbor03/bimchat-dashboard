@@ -29,6 +29,6 @@ export function fragmentDownloads(api) {
       else if (!res.destroyed) res.destroy()
     }
   }
-  return { name: 'local-fragment-download', configureServer(server) { server.middlewares.use(handler) } }
+  return { name: 'local-fragment-download', configurePreviewServer(server) { server.middlewares.use(handler) }, configureServer(server) { server.middlewares.use(handler) } }
 }
 

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import axios from 'axios'
 import Icon from './Icon'
+import RevisionList from './RevisionList'
 import FolderActions from './FolderActions'
 
 import { API } from '../api'
@@ -14,7 +15,8 @@ export default function ProjectArchive({ projectId, token, onModels }) {
   const [folder, setFolder] = useState('')
   const [expanded, setExpanded] = useState({ '': true })
   const [search, setSearch] = useState('')
-  const [selected, setSelected] = useState(null)
+  const [selectedId, setSelectedId] = useState(null)
+  const setSelected = item => setSelectedId(item?.id ?? null)
   const [history, setHistory] = useState(null)
   const [detailError, setDetailError] = useState('')
   const [refresh, setRefresh] = useState(0)
@@ -23,12 +25,18 @@ export default function ProjectArchive({ projectId, token, onModels }) {
   const folderState = folderCatalog?.projectId === projectId && folderCatalog?.token === token && folderCatalog?.refresh === refresh ? folderCatalog : null
   const currentListing = listing?.projectId === projectId && listing?.token === token && listing?.refresh === refresh ? listing : null
   const files = currentListing?.files || []
+  const selected = files.find(x=>x.id===selectedId)
   const loading = !currentListing
   const error = currentListing?.error || ''
   const currentHistory = selected && history?.fileId === selected.id && history?.token === token ? history : null
   const versions = currentHistory?.items ?? null
   const selectFile = file => { setSelected(file); setDetailError('') }
-  const reload = () => { setSelected(null); setFolder(''); setSearch(''); setRefresh(value => value + 1) }
+  const reload = () => { setHistory(null); setDetailError(''); setRefresh(value => value + 1) }
+  useEffect(()=>{
+    const update=()=>{if(!document.hidden&&!downloading) setRefresh(x=>x+1)}
+    window.addEventListener('focus',update)
+    return ()=>window.removeEventListener('focus',update)
+  },[downloading])
   useEffect(() => {
     const controller = new AbortController()
     axios.get(`${API}/archive/projects/${projectId}/folders`, { headers: { Authorization: `Bearer ${token}` }, signal: controller.signal })
@@ -95,7 +103,7 @@ export default function ProjectArchive({ projectId, token, onModels }) {
         {!search && children(folder).map(child => <tr key={child}><td colSpan={4}><button className="bc-file-link" onClick={() => navigate(child)}><Icon name="folder" />{child.split('/').pop()}</button></td></tr>)}
         {visibleFiles.map(file => <tr key={file.id} className={selected?.id === file.id ? 'is-selected' : ''}><td><button className="bc-file-link" onClick={() => selectFile(file)}><Icon name="document" /><span>{file.file_name}<small>{search ? parentPath(normalizedPath(file)) : file.locked_by_name ? `In use by ${file.locked_by_name}` : ''}</small></span></button></td><td>v{file.current_version ?? 1}</td><td>{sizeLabel(file.file_size)}</td><td>{dateLabel(file.updated_at || file.uploaded_at)}</td></tr>)}
       </tbody></table>{loading ? <p className="bc-empty">Loading files…</p> : !visibleFiles.length && (search || !children(folder).length) && <div className="bc-empty"><Icon name="folderOpen" size={32} /><h3>{search ? 'No matching files' : 'This folder is empty'}</h3><p>{search ? 'Try a different file name.' : 'Files synchronized through BIMChat Drive will appear here.'}</p></div>}</div>
-      {selected && <section className="bc-surface bc-file-details" aria-label="File details"><div className="bc-toolbar"><div><h3>{selected.file_name}</h3><p className="bc-muted">{normalizedPath(selected)}</p></div><button className="bc-icon-button" aria-label="Close file details" onClick={() => setSelected(null)}><Icon name="close" /></button></div><button className="bc-button is-primary" onClick={download} disabled={downloading}><Icon name="download" size={17} />{downloading ? 'Preparing download…' : 'Download latest'}</button><h4><Icon name="history" size={17} />Version history</h4>{(detailError || currentHistory?.error) && <p role="alert" className="bc-error">{detailError || currentHistory?.error}</p>}{versions === null ? <p className="bc-muted">Loading history…</p> : versions.length ? <ul className="bc-version-list">{versions.map(version => <li key={version.id || version.version}><strong>Version {version.version}</strong><span>{dateLabel(version.created_at || version.uploaded_at)}</span><span>{sizeLabel(version.file_size)}</span></li>)}</ul> : <p className="bc-muted">No previous versions recorded.</p>}</section>}
+      {selected && <section className="bc-surface bc-file-details" aria-label="File details"><div className="bc-toolbar"><div><h3>{selected.file_name}</h3><p className="bc-muted">{normalizedPath(selected)}</p></div><button className="bc-icon-button" aria-label="Close file details" onClick={() => setSelected(null)}><Icon name="close" /></button></div><button className="bc-button is-primary" onClick={download} disabled={downloading}><Icon name="download" size={17} />{downloading ? 'Preparing download…' : 'Download latest'}</button><h4><Icon name="history" size={17} />Version history</h4>{(detailError || currentHistory?.error) && <p role="alert" className="bc-error">{detailError || currentHistory?.error}</p>}{versions === null ? <p className="bc-muted">Loading history…</p> : <RevisionList key={selected.id} file={selected} items={versions} size={sizeLabel}/>}</section>}
     </div></div>}
   </section>
 }

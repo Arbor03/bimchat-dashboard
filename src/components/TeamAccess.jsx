@@ -1,7 +1,7 @@
 import {useState,useEffect} from 'react'
 import './TeamAccess.css'
 
-const labels={shareVersion:'Share version',unshare:'Withdraw version',team:'Create team',removeTeam:'Remove team',rename:'Rename team',assign:'Save team role',remove:'Remove member',grant:'Grant access',revoke:'Remove grant',role:'Set direct role',restrict:'Change inheritance',admin:'Change project administration'}
+const labels={invite:'Invite member',cancelInvite:'Withdraw invitation',accept:'Invitation accepted',decline:'Invitation declined',shareVersion:'Share version',unshare:'Withdraw version',team:'Create team',removeTeam:'Remove team',rename:'Rename team',assign:'Save team role',remove:'Remove member',grant:'Grant access',revoke:'Remove grant',role:'Set direct role',restrict:'Change inheritance',admin:'Change project administration'}
 function folderName(f,all){
  const parent=all.find(x=>x.id===f.parent)
  return parent?folderName(parent,all)+' / '+f.name:f.name
@@ -57,7 +57,10 @@ export default function TeamAccess({endpoint,token}){
  {me.admin&&<form onSubmit={submit(v=>act({op:'assign',team:team.id,...v}))}><Select label="Project member" name="email" items={emails}/><Select label="Team role" name="role" items={p.roles}/><button className="primary">Add or update</button></form>}
  {team.people.map(u=><div className="ta-row" key={u.email}><strong>{u.email}</strong><b>{u.role}</b>{me.admin&&<button onClick={()=>act({op:'remove',team:team.id,email:u.email})}>Remove</button>}</div>)}
  {me.admin&&<form onSubmit={submit(v=>act({op:'rename',team:team.id,...v}))}><label>Team name<input name="name" defaultValue={team.name} required maxLength={80}/></label><button>Rename</button><button type="button" className="danger" onClick={()=>act({op:'removeTeam',team:team.id})}>Remove team</button></form>}</>:<p>No teams assigned.</p>}</article></div>}
- {tab==='People'&&<article><h3>Project members</h3><p>Direct roles limit individual grants. Team roles apply separately. Organization ownership alone grants no model access.</p>
+ {tab==='People'&&<article>{me.admin&&<><h3>Invite a registered user</h3><p>The invitation appears in their project list for seven days. After acceptance, assign folder permissions or a team.</p>
+ <form onSubmit={submit(v=>act({op:'invite',...v}))}><label>Account email<input type="email" name="email" required maxLength={254}/></label><Select name="role" label="Direct role" items={p.roles}/><button className="primary">Review invitation</button></form>
+ {p.invites?.map(i=><div key={i.id} className="ta-row"><strong>{i.email}</strong><span>{i.role} · expires {new Date(i.expires).toLocaleDateString()}</span><button onClick={()=>act({op:'cancelInvite',id:i.id})}>Withdraw</button></div>)}</>}
+ <h3>Project members</h3><p>Direct roles limit individual grants. Team roles apply separately. Organization ownership alone grants no model access.</p>
  {members.map(u=><div className="ta-row" key={u.email}><strong>{u.email}</strong>{u.admin?<b>Project Admin</b>:me.admin&&<form onSubmit={submit(v=>act({op:'role',email:u.email,...v}))}><Select name="role" label="Direct role" value={u.role} items={p.roles}/><button>Save</button></form>}
  {me.owner&&u.email!==me.email&&!u.bootstrap&&<button onClick={()=>act({op:'admin',email:u.email,enabled:!u.admin})}>{u.admin?'Remove admin':'Make project admin'}</button>}</div>)}</article>}
  {tab==='Folders'&&<div className="ta-grid"><aside>{folders.map(f=><button key={f.id} aria-pressed={f===folder} onClick={()=>focus(f.id)}>{name(f)}<span>{f.level}</span></button>)}</aside>

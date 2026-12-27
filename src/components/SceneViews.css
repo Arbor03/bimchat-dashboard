@@ -1,0 +1,9 @@
+.bl-views{position:relative;flex-shrink:0}
+.bl-views>section{position:absolute;right:0;top:calc(100% + 7px);z-index:120;background:white;color:#24354b;border:1px solid #d9e2ed;border-radius:12px;box-shadow:0 16px 48px #17385826;padding:16px;width:min(340px,85vw);max-height:65vh;overflow:auto;font-size:13px}
+.bl-views h3{font-weight:650;margin:6px 0}
+.bl-views p{margin:7px 0 12px;color:#516784;overflow-wrap:anywhere}
+.bl-views section>div,.bl-views form{display:flex;justify-content:space-between;gap:6px;margin-bottom:10px}
+.bl-views section button,.bl-views input{padding:6px 9px;border:1px solid #cfdaea;border-radius:6px;min-width:0;overflow-wrap:anywhere}
+.bl-views input{flex:1}
+.bl-views section button{color:#1758a2;background:#eef6ff;cursor:pointer}
+.bl-views section button:disabled{opacity:.55}

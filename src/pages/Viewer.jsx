@@ -1,3 +1,4 @@
+import SceneViews from '../components/SceneViews'
 import Icon from '../components/Icon'
 import ElementHover from '../components/ElementHover'
 import MessageInput from '../components/MessageInput'
@@ -822,7 +823,7 @@ function AnnotateModal({ imageUrl, onCancel, onSend }) {
 export default function Viewer({
   files = [], projectName, projectId,
   folders = [], projectFiles = [], projectMembers = [],
-  token, userEmail: userEmailProp, onClose, modelControls
+  token, userEmail: userEmailProp, onClose, modelControls, onReload
 }) {
   const userEmail = userEmailProp || emailFromToken(token)
 
@@ -840,6 +841,7 @@ export default function Viewer({
   const chatEndRef = useRef(null)
 
   const modelIdToFileIdRef = useRef({})   // 'file-12' -> 12
+  const publications = useRef({})
   const loadedModelIdsRef = useRef(new Set())
   const baseChildrenRef = useRef([])      // grid/lights present before any model
   const syncRunningRef = useRef(false)
@@ -1432,10 +1434,11 @@ export default function Viewer({
               const { data } = await axios.get(`${API}/web-export/${f.id}/frag-url`, { headers })
               resp = await fetch(data.downloadUrl)
             }
-            if (!resp.ok) { statusUpdates[f.id] = 'error'; continue }
+            if (!resp.ok || resp.headers.get('content-type')?.includes('text/html')) { statusUpdates[f.id] = 'error'; continue }
             const buffer = await resp.arrayBuffer()
             if (cancelled) return
             await fragments.core.load(buffer, { modelId })
+            publications.current[f.id]=st.data.ifcUploadedAt
             loaded.add(modelId)
             modelIdToFileIdRef.current[modelId] = f.id
             statusUpdates[f.id] = 'ready'
@@ -1448,7 +1451,7 @@ export default function Viewer({
 
         if (cancelled) return
         clearStrayObjects()                     // wipe any ghost meshes
-        await fragments.core.update(true)
+        if (loaded.size) await fragments.core.update(true)
         applyDim(activeFileIdRef.current)        // keep non-active models ghosted
         // freshly-loaded models stream their meshes in slightly later — re-dim
         setTimeout(() => { if (!cancelled) applyDim(activeFileIdRef.current) }, 400)
@@ -2186,6 +2189,7 @@ export default function Viewer({
           </div>
         )}
         <div className="bc-actions">
+          <SceneViews key={filesKey} world={worldRef} models={modelList} token={token} identity={JSON.stringify([userEmail,projectId,modelList.map(x=>x.id).sort()])} active={activeFileId} activate={setActiveFileId} loaded={publications} status={modelStatus} reload={onReload}/>
           <details className="bc-scene-models">
             <summary className="bc-button">Models in this view ({modelList.length})<Icon name="down" size={15} /></summary>
             {modelControls}

@@ -1,3 +1,4 @@
+import Invitations from '../components/Invitations'
 import TeamAccess from '../components/TeamAccess'
 import { useState, useEffect, useRef, lazy, Suspense } from 'react'
 import axios from 'axios'
@@ -57,6 +58,7 @@ export default function Dashboard({ token, onLogout }) {
   // The 3D scene is a single live list of models (array of { id, name } | null).
   // Single 3D open = [one model]; "Open 3D" = the selected models; while open you
   // add/remove models from the sidebar checkboxes.
+  const [sceneGeneration,restartScene]=useState(0)
   const [viewerFiles, setViewerFiles] = useState(null)
   const [modelsExpanded, setModelsExpanded] = useState(false)
 
@@ -636,6 +638,7 @@ export default function Dashboard({ token, onLogout }) {
             </button>
           </div>
 
+          {import.meta.env.VITE_TEAM_ACCESS==='1'&&<Invitations token={token} refresh={loadProjects}/>}
           {loading ? (
             <div className="text-center text-gray-500 py-20">Loading...</div>
           ) : projects.length === 0 ? (
@@ -1338,7 +1341,7 @@ export default function Dashboard({ token, onLogout }) {
 
       {/* Live 3D scene (single or multiple models, added/removed from the sidebar) */}
       {viewerFiles && (
-        <Suspense fallback={<div className="bc-viewer bc-empty" role="status"><Icon name="model" size={34} /><h3>Opening 3D workspace…</h3><p>The viewer is loading.</p><button className="bc-button" onClick={() => setViewerFiles(null)}>Back to models</button></div>}><Viewer
+        <Suspense fallback={<div className="bc-viewer bc-empty" role="status"><Icon name="model" size={34} /><h3>Opening 3D workspace…</h3><p>The viewer is loading.</p><button className="bc-button" onClick={() => setViewerFiles(null)}>Back to models</button></div>}><Viewer key={sceneGeneration} onReload={()=>restartScene(x=>x+1)}
           files={viewerFiles}
           projectName={openedProject.name}
           projectId={openedProject.id}
