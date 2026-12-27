@@ -163,7 +163,7 @@ export default function Register({projectId,token,tasks,refreshTasks,jump}){
  {warning}<footer><button onClick={close}>Cancel</button><button className="dr-blue" disabled={busy||!batch.length||errors.some(Boolean)} onClick={()=>send({op:'create',folder,items:batch})}>Import {batch.length} rows</button></footer></Panel>}
  {mode==='record'&&current&&<Panel close={close} title={current.code+' · '+current.title}>
  <header>{badge(current)}{current.editable&&<button onClick={()=>open('edit')}>Edit details</button>}</header>
- <div className="dr-tabs">{['Progress','Inputs','Outputs',...(pdf?['Markups']:[]),'Revisions','History'].map(x=><button key={x} aria-pressed={tab===x} onClick={()=>{pick(0);page(x)}}>{x}</button>)}</div>
+ <div className="dr-tabs">{['Progress','Inputs','Outputs',...(pdf?['Markups']:[]),...(current.downloadable&&current.publications.filter(p=>p.entries.some(f=>f.ext==='pdf')).length>1?['Compare Sheets']:[]),'Revisions','History'].map(x=><button key={x} aria-pressed={tab===x} onClick={()=>{pick(x==='Compare Sheets'?current.publications.filter(p=>p.entries.some(e=>e.ext==='pdf')).at(-1).version:0);page(x)}}>{x}</button>)}</div>
  {tab==='Progress'&&<>
  <div className="dr-grid">{Object.entries(columns).slice(2).map(([k,label])=><div key={k}><small>{label}</small><p>{current[k]||'—'}</p></div>)}</div>
  <p>Access folder · {area.name}</p>
@@ -174,7 +174,7 @@ export default function Register({projectId,token,tasks,refreshTasks,jump}){
  {unresolved>0&&<p className="dr-alert">{unresolved} blocking {unresolved===1?'comment':'comments'} on v{latest.version}. Resolve them in Markups before completing review.</p>}
  {current.actions.length>0&&<><label>Note<input value={note} maxLength={500} placeholder="Required when requesting changes" onChange={e=>comment(e.target.value)}/></label>
  <footer>{current.actions.map(op=><button className={op==='Request changes'?'':'dr-blue'} disabled={busy||op==='Complete review'&&unresolved>0||op==='Request changes'&&!note.trim()||op==='Submit for review'&&(!current.reviewer||!current.publications?.length&&!current.links.some(l=>l.kind==='Output'&&l.version&&l.version===l.latest))} key={op} onClick={()=>run(op,{note})}>{op}</button>)}</footer></>}</>}
- {tab==='Markups'&&active&&current.downloadable&&<Redlines tasks={tasks} email={data.email} focus={jump?.id===current.id?jump.mark:null} key={active.version} row={current} pub={active} busy={busy} run={run} url={url} token={token}/>}
+ {(tab==='Markups'||tab==='Compare Sheets')&&active&&current.downloadable&&active.entries.some(e=>e.ext==='pdf')&&<Redlines compare={tab==='Compare Sheets'} pick={pick} tasks={tasks} email={data.email} focus={jump?.id===current.id?jump.mark:null} key={[current.id,tab,active.version].join(':')} row={current} pub={active} busy={busy} run={run} url={url} token={token}/>}
  {tab==='Markups'&&!current.downloadable&&<p>Download permission is required for PDF review.</p>}
  {tab==='Revisions'&&<>
  {current.status==='Reviewed'&&pdf&&!latest.stamp&&<p>Prepare the revision in Revit and republish with Publisher TEST9 before issuing.</p>}

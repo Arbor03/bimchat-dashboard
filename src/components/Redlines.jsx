@@ -2,6 +2,36 @@ import {useEffect,useRef,useState} from 'react'
 import worker from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
 import './Redlines.css'
 
+import {comparePixels} from './comparePixels'
+async function renderSheet(url,token,id,pub,signal,el){
+ const file=pub.entries.find(x=>x.ext==='pdf')
+ const res=await fetch(url,{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({op:'sheetPdf',id,version:pub.version,sum:file.sum,name:file.name}),signal})
+ if(!res.ok)throw Error()
+ const bytes=atob((await res.json()).pdf)
+ const pdf=await import('pdfjs-dist')
+ signal.throwIfAborted()
+ pdf.GlobalWorkerOptions.workerSrc=worker
+ const task=pdf.getDocument({data:Uint8Array.from(bytes,c=>c.charCodeAt(0)),isEvalSupported:false})
+ let render
+ const cancel=()=>render?.cancel()
+ signal.addEventListener('abort',cancel)
+ try{
+  const doc=await task.promise
+  if(doc.numPages!==1)throw Error()
+  const page=await doc.getPage(1)
+  signal.throwIfAborted()
+  const base=page.getViewport({scale:1})
+  const viewport=page.getViewport({scale:2600/Math.max(base.width,base.height)})
+  el.width=viewport.width;el.height=viewport.height
+  render=page.render({canvasContext:el.getContext('2d'),viewport})
+  await render.promise
+  return base
+ }finally{
+  signal.removeEventListener('abort',cancel)
+  await task.destroy()
+ }
+}
+
 function Overlay({m,n,ratio}){
  const x=m.x*1000,y=m.y*ratio,w=m.w*1000,h=m.h*ratio
  const a=m.left?x+w:x,b=m.up?y+h:y,c=m.left?x:x+w,d=m.up?y:y+h
@@ -48,39 +78,59 @@ function SheetTask({m,row,tasks,email,act,busy,edit}){
  <div className="dr-line"><button type="submit" className="dr-blue" disabled={busy||!create&&!available.length}>{create?'Create and link':'Link task'}</button>
  <button type="button" disabled={busy} onClick={()=>setMode('')}>Cancel</button></div></form>
 }
-export default function Redlines({row,pub,busy,run,url,token,email,tasks,focus}){
+export default function Redlines({row,pub,busy,run,url,token,email,tasks,focus,compare,pick}){
  const [shape,tool]=useState('Box'),[ratio,size]=useState(707)
  const canvas=useRef(),anchor=useRef(),[box,draw]=useState(null),[note,type]=useState(''),[state,set]=useState('Loading PDF…'),[zoom,scale]=useState(1)
  const file=pub.entries.find(x=>x.ext==='pdf'),version=pub.version,sum=file.sum
  const marks=(row.marks||[]).filter(m=>m.version===version&&m.sum===sum)
  const [visibility,scope]=useState('Shared'),[blocking,block]=useState(false),[hidden,hide]=useState(false),[details,update]=useState({}),ink=useRef([])
  const edit=row.annotate&&version===row.publications.length
+ const candidates=row.publications.filter(p=>p.version<version&&p.entries.some(e=>e.ext==='pdf'))
+ const [from,choose]=useState(candidates.at(-1)?.version),[mode,display]=useState('Overlay')
+ const previous=compare&&candidates.find(p=>p.version===from)
+ const source=useRef(),base=useRef(),layer=useRef()
+ const [ready,show]=useState(null),[message,report]=useState('')
+ const oldFile=previous?.entries.find(e=>e.ext==='pdf')
+ const key=JSON.stringify([row.id,version,sum,from,oldFile?.sum])
  useEffect(()=>{
-  const controller=new AbortController(),signal=controller.signal
-  let task,render
-  async function load(){
-   const res=await fetch(url,{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({op:'sheetPdf',id:row.id,version,sum,name:file.name}),signal})
-   if(!res.ok)throw Error()
-   const bytes=atob((await res.json()).pdf)
-   const pdf=await import('pdfjs-dist')
-   if(signal.aborted)return
-   pdf.GlobalWorkerOptions.workerSrc=worker
-   task=pdf.getDocument({data:Uint8Array.from(bytes,c=>c.charCodeAt(0)),isEvalSupported:false})
-   const doc=await task.promise
-   if(doc.numPages!==1)throw Error()
-   const page=await doc.getPage(1)
-   if(signal.aborted)return
-   const base=page.getViewport({scale:1})
-   const viewport=page.getViewport({scale:2600/Math.max(base.width,base.height)})
+  const controller=new AbortController()
+  const page=document.createElement('canvas')
+  renderSheet(url,token,row.id,pub,controller.signal,page).then(view=>{
+   if(controller.signal.aborted)return
    const el=canvas.current
-   el.width=viewport.width;el.height=viewport.height
-   render=page.render({canvasContext:el.getContext('2d'),viewport})
-   await render.promise
-   if(!signal.aborted){size(1000*el.height/el.width);set('')}
-  }
-  load().catch(()=>{if(!signal.aborted)set('Cannot display this sheet. Check download access and the single-page PDF.')})
-  return()=>{controller.abort();render?.cancel();task?.destroy()}
+   el.width=page.width;el.height=page.height
+   el.getContext('2d').drawImage(page,0,0)
+   base.current=view;size(1000*el.height/el.width);set('')
+  }).catch(()=>{if(!controller.signal.aborted)set('Cannot display this sheet. Check download access and the single-page PDF.')})
+  return()=>controller.abort()
  },[url,token,row.id,version,sum,file.name])
+ useEffect(()=>{
+  if(state||!previous)return
+  const controller=new AbortController()
+  const el=document.createElement('canvas')
+  renderSheet(url,token,row.id,previous,controller.signal,el).then(view=>{
+   if(controller.signal.aborted)return
+   const a=canvas.current,b=base.current
+   if(Math.abs(view.width-b.width)>.5||Math.abs(view.height-b.height)>.5||a.width!==el.width||a.height!==el.height){
+    report('Paper sizes differ. Only the newer sheet is shown.');return
+   }
+   source.current=el;show(key)
+  }).catch(()=>{if(!controller.signal.aborted)report('Cannot compare these PDFs. Check access or select another version.')})
+  return()=>controller.abort()
+ },[state,url,token,key,oldFile?.name])
+ const comparing=previous&&ready===key&&mode!=='Newer'
+ const [identical,same]=useState(false)
+ useEffect(()=>{
+  if(!comparing)return
+  const el=layer.current,a=canvas.current
+  el.width=a.width;el.height=a.height
+  const pixels=c=>c.getContext('2d').getImageData(0,0,a.width,a.height)
+  const result=pixels(a),old=pixels(source.current)
+  const counts=comparePixels(old.data,result.data,mode==='Changes only')
+  same(!counts.added&&!counts.removed&&!counts.recolored)
+  el.getContext('2d').putImageData(result,0,0)
+ },[comparing,mode,key])
+
  const selected=useRef()
  useEffect(()=>{
   if(!state&&focus&&selected.current){
@@ -114,11 +164,22 @@ export default function Redlines({row,pub,busy,run,url,token,email,tasks,focus})
  return <div className="rl">
  <div><header><strong>Sheet v{version} · {marks.filter(m=>!m.resolved).length} open</strong>
  <button onClick={()=>hide(!hidden)}>{hidden?'Show comments':'Hide comments'}</button><button onClick={()=>scale(zoom===1?2:1)}>{zoom===1?'Zoom in':'Fit sheet'}</button></header>
+ {compare&&<div className="rl-compare">
+ <div className="dr-line">
+ <label>From <select aria-label="Older version" value={from} onChange={e=>{show(null);report('');choose(+e.target.value)}}>
+ {candidates.map(p=><option key={p.version} value={p.version}>v{p.version}</option>)}</select></label>
+ <label>To <select aria-label="Newer version" value={version} onChange={e=>{if(!(note||box)||confirm('Discard this draft comment and switch versions?'))pick(+e.target.value)}}>
+ {row.publications.filter(p=>p.entries.some(e=>e.ext==='pdf')).slice(1).map(p=><option key={p.version} value={p.version}>v{p.version}</option>)}</select></label>
+ {['Overlay','Changes only','Newer'].map(v=><button key={v} aria-pressed={mode===v} onClick={()=>display(v)}>{v}</button>)}
+ </div>
+ <div role="status">{message||(!ready?'Loading comparison…':comparing?<><b>+ Added</b> <b>− Removed</b> <b>◆ Recolored</b> {identical?'No visible changes detected.':'Aligned by page edges.'}</>:'Original PDF')} · {edit?'Markups on':'Viewing'} v{version}</div>
+ </div>}
  {state&&<p role="status">{state}</p>}
  <div className="rl-scroll"><div className="rl-page" style={{width:zoom*100+'%',visibility:state?'hidden':'visible',cursor:edit?'crosshair':'default',touchAction:edit?'none':'auto'}}
  onPointerDown={e=>{if(edit&&!busy&&!state&&e.button===0){e.currentTarget.setPointerCapture(e.pointerId);anchor.current=pos(e);ink.current=[anchor.current];draw(null)}}}
  onPointerMove={drag} onPointerUp={finish} onPointerCancel={()=>{anchor.current=null;draw(null)}}>
  <canvas aria-label={'Sheet '+row.code} ref={canvas}/>
+ {comparing&&<canvas className="rl-layer" aria-label="Sheet differences" ref={layer}/>}
  {!hidden&&[...marks,...(box?[box]:[])].map((m,i)=><Overlay key={m.id||'draft'} m={m} n={i+1} ratio={ratio}/>)}
  </div></div></div>
  <div className="rl-notes"><strong>Graphic comments</strong>
