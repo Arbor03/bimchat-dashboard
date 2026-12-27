@@ -925,6 +925,10 @@ export default function Viewer({
 
   // tasks
   const [tasks, setTasks] = useState([])
+  const [allProject,scopeProject] = useState(false)
+  const [tasksError,failTasks] = useState(false)
+  const taskSeq=useRef(0)
+  const modelLabel=id=>id==null?'Project':(projectFiles.find(f=>String(f.id)===String(id))?.file_name||'Model')+' · #'+id
   const [showNewTask, setShowNewTask] = useState(false)
   const [newTaskDesc, setNewTaskDesc] = useState('')
   const [newTaskAssignee, setNewTaskAssignee] = useState('')
@@ -947,12 +951,13 @@ export default function Viewer({
   }
   const loadTasks = async () => {
     if (!projectName) return
+    const request=++taskSeq.current
     try {
       const tfid = activeFileId ?? (modelList.length === 1 ? modelList[0].id : null)
-      const url = tfid ? `${API}/tasks/${pn}?fileId=${tfid}` : `${API}/tasks/${pn}`
+      const url = !allProject && tfid ? `${API}/tasks/${pn}?fileId=${tfid}` : `${API}/tasks/${pn}`
       const res = await axios.get(url, { headers })
-      setTasks(res.data)
-    } catch {}
+      if(request===taskSeq.current){ setTasks(res.data); failTasks(false) }
+    } catch {if(request===taskSeq.current){setTasks([]);failTasks(true)}}
   }
   const loadConversations = async () => {
     if (!projectId) return
@@ -973,7 +978,7 @@ export default function Viewer({
     if (!worldReady) return
     let iv = null
     if (activeTab === 'tasks') {
-      loadUsers(); loadTasks(); iv = setInterval(loadTasks, 3000)
+      setTasks([]); loadUsers(); loadTasks(); iv = setInterval(loadTasks, 3000)
     } else if (activeTab === 'chat') {
       loadUsers(); loadConversations()
       if (selectedConv) {
@@ -984,7 +989,7 @@ export default function Viewer({
       }
     }
     return () => { if (iv) clearInterval(iv) }
-  }, [worldReady, activeTab, selectedConv, projectId, activeFileId])
+  }, [worldReady, activeTab, selectedConv, projectId, activeFileId, allProject])
 
   useEffect(() => { chatEndRef.current?.scrollIntoView({ behavior: 'smooth' }) }, [convMessages])
   useEffect(() => { if (convMessages.length) loadMissingAttachments(convMessages) }, [convMessages])
@@ -2084,6 +2089,7 @@ export default function Viewer({
   })()
 
   const isConvVisible = (conv) => {
+    if(allProject)return true
     const lvl = normLevel(conv)
     if (lvl === 'project') return true
     if (lvl === 'folder') return folderScope.has(conv.folder_id)
@@ -2096,7 +2102,7 @@ export default function Viewer({
 
   // ---------- UI ----------
   const ElementLink = ({ elementId, fileId: linkFileId, name, className = '' }) => {
-    const clickable = elementId && elementId !== -1
+    const clickable = elementId && elementId !== -1 && (linkFileId==null||modelList.some(f=>String(f.id)===String(linkFileId)))
     if (clickable) {
       return (
         <button onClick={() => focusElement(elementId, linkFileId)}
@@ -2380,6 +2386,9 @@ export default function Viewer({
             <TabButton id="chat" label="Chat" />
             <TabButton id="tasks" label="Tasks" />
           </div>
+          {(activeTab==='tasks'||!selectedConv)&&<label className="flex items-center gap-2 p-2 text-xs border-b">
+           <input type="checkbox" checked={allProject} onChange={e=>scopeProject(e.target.checked)}/>Show all accessible project records
+          </label>}
 
           {/* CHAT */}
           {activeTab === 'chat' && (
@@ -2504,6 +2513,7 @@ export default function Viewer({
               <div className="flex-1 overflow-y-auto p-3 space-y-2">
                 {tasks.map(t => (
                   <div key={t.id} className="border border-gray-200 rounded-lg p-2">
+                    {allProject&&<small className="bc-muted">{modelLabel(t.file_id)}</small>}
                     <div className="flex items-center gap-2">
                       <span className="w-3 h-3 rounded-full inline-block" style={{ backgroundColor: statusColor(t.status) }} />
                       <span className="font-medium text-sm flex-1">{t.description}</span>
@@ -2522,7 +2532,8 @@ export default function Viewer({
                     </div>
                   </div>
                 ))}
-                {tasks.length === 0 && <p className="text-sm text-gray-400 text-center mt-4">No tasks yet.</p>}
+                {tasksError&&<p role="alert">Unable to load tasks. Retrying…</p>}
+                {!tasksError&&tasks.length === 0 && <p className="text-sm text-gray-400 text-center mt-4">No tasks yet.</p>}
               </div>
 
               {showNewTask ? (
