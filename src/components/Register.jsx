@@ -22,6 +22,37 @@ function Panel({children,close,title}){
  useEffect(()=>{const el=ref.current;el.showModal();return()=>el.close()},[])
  return <dialog className="dr-panel" ref={ref} onCancel={e=>{e.preventDefault();close()}} aria-label={title}><header><h3>{title}</h3><button aria-label="Close" onClick={close}><Icon name="close"/></button></header>{children}</dialog>
 }
+function PackageIssue({items,send,busy}){
+ const [selected,pick]=useState([]),[label,code]=useState(''),[purpose,type]=useState(''),[confirm,review]=useState(false)
+ const ready=items.filter(r=>r.status==='Reviewed'&&r.issuer&&r.publications?.at(-1)?.run===r.reviewedRun&&r.reviewedRun&&r.publications.at(-1).entries.some(f=>f.ext==='pdf')&&r.publications.at(-1).code===r.code)
+ const chosen=ready.filter(r=>selected.includes(r.id))
+ const model=chosen[0]?.binding.model
+ const conflict=chosen.some(r=>r.issues?.some(i=>i.label===label))
+ const parts=chosen.map(r=>({id:r.id,revision:r.revision,version:r.publications.at(-1).version,sum:r.publications.at(-1).entries.find(f=>f.ext==='pdf').sum}))
+ const packages=new Map()
+ for(const r of items)for(const i of r.issues||[])if(i.packId){
+  if(!packages.has(i.packId))packages.set(i.packId,[])
+  packages.get(i.packId).push(i)
+ }
+ return <>
+ <h3>Issue reviewed sheets</h3>
+ <p>Choose 2–100 reviewed PDF sheets from one model. The package locks all selected versions together.</p>
+ {!ready.length&&<p>No reviewed sheets available.</p>}
+ {ready.filter(r=>!confirm||selected.includes(r.id)).map(r=><label key={r.id} style={{display:'flex',alignItems:'center',gap:8}}>
+ <input style={{width:16,margin:0}} disabled={busy||confirm||!!model&&r.binding.model!==model} type="checkbox" checked={selected.includes(r.id)} onChange={e=>pick(e.target.checked?[...selected,r.id]:selected.filter(x=>x!==r.id))}/>
+ {r.code} · {r.title} · v{r.publications.at(-1).version} · Model #{r.binding.model}</label>)}
+ {ready.length>0&&<><label>Revision code<input disabled={confirm} maxLength={24} value={label} onChange={e=>code(e.target.value.toUpperCase())}/></label>
+ <label>Purpose<input maxLength={140} disabled={confirm} value={purpose} onChange={e=>type(e.target.value)}/></label>
+ {conflict&&<p role="alert">This revision code has already been issued.</p>}
+ {confirm?<><p>Lock {chosen.length} sheets as {label} for {purpose}? Issued records cannot be edited. No external distribution.</p>
+ <button disabled={busy} onClick={()=>review(false)}>Back</button> <button className="dr-blue" disabled={busy} onClick={async()=>{if(await send({op:'issuePackage',label,purpose,parts})){review(false);pick([]);code('');type('')}}}>Issue package</button></>:<button className="dr-blue" disabled={busy||conflict||chosen.length<2||chosen.length>100||!purpose.trim()||!/^[A-Z0-9][A-Z0-9._-]*$/.test(label)} onClick={()=>review(true)}>Review package</button>}</>}
+ <hr/><h3>Issued packages</h3>
+ {!packages.size&&<p>No packages issued yet.</p>}
+ {[...packages].reverse().map(([key,list])=><article key={key}><strong>{list[0].label} · {list[0].note}</strong>
+ <p>{list[0].email} · {new Date(list[0].at).toLocaleString()}</p><small>Package {key}</small>
+ {list.map(i=><p key={i.uid}>{i.code} · {i.title} · v{i.version}</p>)}</article>)}
+ </>
+}
 export default function Register({projectId,token}){
  const [data,set]=useState(null),[error,fail]=useState(''),[busy,lock]=useState(false)
  const [filter,change]=useState('All'),[query,search]=useState(''),[disc,discipline]=useState(''),[pack,bundle]=useState(''),[state,status]=useState('')
@@ -43,7 +74,7 @@ export default function Register({projectId,token}){
     a.href=result.url;a.download=cmd.name;a.referrerPolicy='no-referrer';a.click();return
    }
    set(result)
-   if(cmd){open(cmd.op==='create'?'':'record');comment('');preview([])}
+   if(cmd&&cmd.op!=='issuePackage'){open(cmd.op==='create'?'':'record');comment('');preview([])}
    return true
   }catch(e){if(!signal?.aborted)fail(e.message)}
   finally{if(!signal?.aborted)lock(false)}
@@ -99,7 +130,7 @@ export default function Register({projectId,token}){
  const download=template=>excel(template?[]:visible,template).catch(()=>fail('Unable to export workbook.'))
  return <section className="dr">
  <header><div><h2>Document register</h2><small>{items.length} deliverables · {items.filter(r=>r.status==='Reviewed').length} reviewed</small></div>
- <div className="dr-line"><button onClick={()=>send()} disabled={busy}>Refresh</button><button disabled={!visible.length} onClick={()=>download(false)}>Export Excel</button>
+ <div className="dr-line"><button onClick={()=>send()} disabled={busy}>Refresh</button><button onClick={()=>open('packages')}>Revision packages</button><button disabled={!visible.length} onClick={()=>download(false)}>Export Excel</button>
  {managers.length>0&&<><button onClick={()=>start('import')}>Import Excel</button><button className="dr-blue" onClick={()=>start('new')}>+ New deliverable</button></>}</div></header>
  {!mode&&warning}
  <div className="dr-tabs">{['All','My work','My reviews','Overdue'].map(x=><button key={x} aria-pressed={filter===x} onClick={()=>change(x)}>{x}</button>)}</div>
@@ -109,6 +140,7 @@ export default function Register({projectId,token}){
  <tbody>{visible.map(r=><tr key={r.id} onClick={()=>{pick(0);select(r.id);choose(r.folder);open('record');page('Progress');fail('')}}>{Object.keys(columns).map(k=><td key={k} className={k==='due'&&late(r)?'dr-late':''}>{k==='code'?<button>{r.code}</button>:r[k]||'—'}</td>)}<td>{badge(r)}</td><td>{r.issues?.at(-1)?.label||"—"}</td></tr>)}</tbody></table></div>
  {!visible.length&&<div className="dr-empty"><Icon name="document" size={30}/><h3>{items.length?'No matches':'No deliverables yet'}</h3>{items.length?'Adjust your filters.':managers.length?'Plan a drawing, report or model before its files are ready.':'Your assigned documents will appear here.'}</div>}
  <footer>Showing {visible.length} of {items.length}</footer>
+ {mode==='packages'&&<Panel close={close} title="Revision packages">{warning}<PackageIssue items={items} send={send} busy={busy}/></Panel>}
  {['new','edit'].includes(mode)&&<Panel close={close} title={selected?'Edit deliverable':'New deliverable'}>
  <form onSubmit={save}>{folderMenu}
  <div className="dr-grid" key={folder}>{Object.entries(columns).map(([k,label])=><label key={k}>{label}
@@ -152,7 +184,7 @@ export default function Register({projectId,token}){
  <button disabled={busy} onClick={()=>confirm(null)}>Cancel</button> <button className="dr-blue" disabled={busy} onClick={()=>{run('issue',{label:confirmed.label,purpose:confirmed.purpose,version:latest.version,sum:pdf.sum});confirm(null)}}>Issue revision</button></article>}
  {!current.issues?.length&&<p>No revisions issued yet.</p>}
  {[...(current.issues||[])].reverse().map(i=><article key={i.label}><strong>{i.label} · {i.code} · {i.title}</strong>
- <p>{i.note} · Publisher v{i.version} · Model #{i.model}</p><p>Reviewed by {i.reviewer}</p><small>Issued by {i.email} · {new Date(i.at).toLocaleString()}</small>
+ {i.packId&&<small>Package {i.packId}</small>}<p>{i.note} · Publisher v{i.version} · Model #{i.model}</p><p>Reviewed by {i.reviewer}</p><small>Issued by {i.email} · {new Date(i.at).toLocaleString()}</small>
  {i.entries.map(f=><div key={f.name}><button disabled={!current.downloadable||busy} onClick={()=>send({op:'getOutput',id,version:i.version,name:f.name,sum:f.sum})}>{f.name}</button><details><summary>SHA-256</summary>{f.sum}</details></div>)}
  {current.downloadable&&<button onClick={()=>{pick(i.version);page('Markups')}}>View review v{i.version}</button>}</article>)}
  </>}
