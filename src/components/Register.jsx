@@ -2,11 +2,12 @@ import {useState,useEffect,useRef} from 'react'
 import {API} from '../api'
 import Icon from './Icon'
 import './Register.css'
+import Redlines from './Redlines'
 const columns={code:'Code',title:'Title',kind:'Type',discipline:'Discipline',pack:'Package',assignee:'Assigned to',reviewer:'Reviewer',due:'Due date'}
 const header=Object.values(columns)
 const today=()=>new Date(Date.now()-new Date().getTimezoneOffset()*60000).toISOString().slice(0,10)
-const late=r=>r.due&&r.due<today()&&r.status!=='Reviewed'
-const states=['Planned','In progress','Ready for review','In review','Changes requested','Reviewed']
+const late=r=>r.due&&r.due<today()&&!['Reviewed','Issued'].includes(r.status)
+const states=['Planned','In progress','Ready for review','In review','Changes requested','Reviewed','Issued']
 const badge=r=><span className={'dr-pill dr-s'+states.indexOf(r.status)}>{r.status}</span>
 const unique=a=>[...new Set(a.filter(Boolean))].sort()
 const options=a=>a.map(x=><option key={x}>{x}</option>)
@@ -25,6 +26,7 @@ export default function Register({projectId,token}){
  const [data,set]=useState(null),[error,fail]=useState(''),[busy,lock]=useState(false)
  const [filter,change]=useState('All'),[query,search]=useState(''),[disc,discipline]=useState(''),[pack,bundle]=useState(''),[state,status]=useState('')
  const [mode,open]=useState(''),[id,select]=useState(''),[folder,choose]=useState(''),[tab,page]=useState('Progress')
+ const [version,pick]=useState(0)
  const [batch,preview]=useState([]),[note,comment]=useState('')
  const url=API+'/projects/'+projectId+'/team-access/documents'
  async function send(cmd,signal){
@@ -41,6 +43,7 @@ export default function Register({projectId,token}){
    }
    set(result)
    if(cmd){open(cmd.op==='create'?'':'record');comment('');preview([])}
+   return true
   }catch(e){if(!signal?.aborted)fail(e.message)}
   finally{if(!signal?.aborted)lock(false)}
  }
@@ -51,6 +54,9 @@ export default function Register({projectId,token}){
  const {items,folders,email,files,kinds}=data
  const managers=folders.filter(f=>f.manage&&!f.name.split(' / ').some(part=>/_backup$/i.test(part)))
  const current=items.find(r=>r.id===id)
+ const latest=current?.publications?.at(-1),pdf=latest?.entries.find(f=>f.ext==='pdf')
+ const unresolved=current?.marks?.filter(m=>m.version===latest?.version&&!m.resolved).length||0
+ const active=current?.publications?.find(p=>p.version===version)||latest
  const area=folders.find(f=>f.id===folder)
  const selected=mode==='edit'?current:null
  const visible=items.filter(r=>(!disc||r.discipline===disc)&&(!pack||r.pack===pack)&&(!state||r.status===state)&&
@@ -98,8 +104,8 @@ export default function Register({projectId,token}){
  <div className="dr-tabs">{['All','My work','My reviews','Overdue'].map(x=><button key={x} aria-pressed={filter===x} onClick={()=>change(x)}>{x}</button>)}</div>
  <div className="dr-line dr-search"><input type="search" aria-label="Search register" placeholder="Search code, title or person" value={query} onChange={e=>search(e.target.value)}/>
  {[[disc,discipline,'All disciplines',unique(items.map(r=>r.discipline))],[pack,bundle,'All packages',unique(items.map(r=>r.pack))],[state,status,'All statuses',states]].map(([value,fn,label,list])=><select key={label} aria-label={label} value={value} onChange={e=>fn(e.target.value)}><option value="">{label}</option>{options(list)}</select>)}</div>
- <div className="dr-scroll"><table><thead><tr>{header.map(h=><th key={h}>{h}</th>)}<th>Status</th></tr></thead>
- <tbody>{visible.map(r=><tr key={r.id} onClick={()=>{select(r.id);choose(r.folder);open('record');page('Progress');fail('')}}>{Object.keys(columns).map(k=><td key={k} className={k==='due'&&late(r)?'dr-late':''}>{k==='code'?<button>{r.code}</button>:r[k]||'—'}</td>)}<td>{badge(r)}</td></tr>)}</tbody></table></div>
+ <div className="dr-scroll"><table><thead><tr>{header.map(h=><th key={h}>{h}</th>)}<th>Status</th><th>Last issue</th></tr></thead>
+ <tbody>{visible.map(r=><tr key={r.id} onClick={()=>{pick(0);select(r.id);choose(r.folder);open('record');page('Progress');fail('')}}>{Object.keys(columns).map(k=><td key={k} className={k==='due'&&late(r)?'dr-late':''}>{k==='code'?<button>{r.code}</button>:r[k]||'—'}</td>)}<td>{badge(r)}</td><td>{r.issues?.at(-1)?.label||"—"}</td></tr>)}</tbody></table></div>
  {!visible.length&&<div className="dr-empty"><Icon name="document" size={30}/><h3>{items.length?'No matches':'No deliverables yet'}</h3>{items.length?'Adjust your filters.':managers.length?'Plan a drawing, report or model before its files are ready.':'Your assigned documents will appear here.'}</div>}
  <footer>Showing {visible.length} of {items.length}</footer>
  {['new','edit'].includes(mode)&&<Panel close={close} title={selected?'Edit deliverable':'New deliverable'}>
@@ -117,21 +123,42 @@ export default function Register({projectId,token}){
  {warning}<footer><button onClick={close}>Cancel</button><button className="dr-blue" disabled={busy||!batch.length||errors.some(Boolean)} onClick={()=>send({op:'create',folder,items:batch})}>Import {batch.length} rows</button></footer></Panel>}
  {mode==='record'&&current&&<Panel close={close} title={current.code+' · '+current.title}>
  <header>{badge(current)}{current.editable&&<button onClick={()=>open('edit')}>Edit details</button>}</header>
- <div className="dr-tabs">{['Progress','Inputs','Outputs','History'].map(x=><button key={x} aria-pressed={tab===x} onClick={()=>page(x)}>{x}</button>)}</div>
+ <div className="dr-tabs">{['Progress','Inputs','Outputs',...(pdf?['Markups']:[]),'Revisions','History'].map(x=><button key={x} aria-pressed={tab===x} onClick={()=>{pick(0);page(x)}}>{x}</button>)}</div>
  {tab==='Progress'&&<>
  <div className="dr-grid">{Object.entries(columns).slice(2).map(([k,label])=><div key={k}><small>{label}</small><p>{current[k]||'—'}</p></div>)}</div>
  <p>Access folder · {area.name}</p>
  {current.status==='Changes requested'&&<p className="dr-alert">{current.history.filter(e=>e.action==='Request changes').at(-1)?.note}</p>}
  {current.actions.includes('Submit for review')&&<p>A reviewer and a current output are required for review.</p>}
- {current.status==='Reviewed'&&<p>Review complete. No formal revision issued.</p>}
+ {current.status==='Reviewed'&&<p>Review complete. Open Revisions to issue the reviewed sheet.</p>}
+ {current.status==='Issued'&&<p>Issued {current.issues.at(-1).label} · Locked. Start the next revision to publish a new version.</p>}
+ {unresolved>0&&<p className="dr-alert">{unresolved} open comments on v{latest.version}. Resolve them in Markups before completing review.</p>}
  {current.actions.length>0&&<><label>Note<input value={note} maxLength={500} placeholder="Required when requesting changes" onChange={e=>comment(e.target.value)}/></label>
- <footer>{current.actions.map(op=><button className={op==='Request changes'?'':'dr-blue'} disabled={busy||op==='Request changes'&&!note.trim()||op==='Submit for review'&&(!current.reviewer||!current.publications?.length&&!current.links.some(l=>l.kind==='Output'&&l.version&&l.version===l.latest))} key={op} onClick={()=>run(op,{note})}>{op}</button>)}</footer></>}</>}
+ <footer>{current.actions.map(op=><button className={op==='Request changes'?'':'dr-blue'} disabled={busy||op==='Complete review'&&unresolved>0||op==='Request changes'&&!note.trim()||op==='Submit for review'&&(!current.reviewer||!current.publications?.length&&!current.links.some(l=>l.kind==='Output'&&l.version&&l.version===l.latest))} key={op} onClick={()=>run(op,{note})}>{op}</button>)}</footer></>}</>}
+ {tab==='Markups'&&active&&current.downloadable&&<Redlines key={active.version} row={current} pub={active} busy={busy} run={run} url={url} token={token}/>}
+ {tab==='Markups'&&!current.downloadable&&<p>Download permission is required for PDF review.</p>}
+ {tab==='Revisions'&&<>
+ {current.status==='Reviewed'&&current.issuer&&pdf&&current.reviewedRun===latest.run&&<form onSubmit={e=>{
+   e.preventDefault()
+   const {label,purpose}=Object.fromEntries(new FormData(e.currentTarget))
+   if(window.confirm('Issue '+current.code+' · '+label.toUpperCase()+' for '+purpose+'? This locks v'+latest.version+' in the register.'))run('issue',{label,purpose,version:latest.version,sum:pdf.sum})
+ }}>
+ <h3>Issue reviewed sheet · v{latest.version}</h3><p>Locks the reviewed files and records the issuer. No external distribution.</p>
+ <label>Revision code<input name="label" required maxLength={24} pattern="[A-Za-z0-9][A-Za-z0-9._\-]*" placeholder="P01"/></label>
+ <label>Purpose<input name="purpose" required maxLength={140} placeholder="For coordination"/></label>
+ <button className="dr-blue" disabled={busy||unresolved>0}>Issue revision</button></form>}
+ {!current.issues?.length&&<p>No revisions issued yet.</p>}
+ {[...(current.issues||[])].reverse().map(i=><article key={i.label}><strong>{i.label} · {i.code} · {i.title}</strong>
+ <p>{i.note} · Publisher v{i.version} · Model #{i.model}</p><p>Reviewed by {i.reviewer}</p><small>Issued by {i.email} · {new Date(i.at).toLocaleString()}</small>
+ {i.entries.map(f=><div key={f.name}><button disabled={!current.downloadable||busy} onClick={()=>send({op:'getOutput',id,version:i.version,name:f.name,sum:f.sum})}>{f.name}</button><details><summary>SHA-256</summary>{f.sum}</details></div>)}
+ {current.downloadable&&<button onClick={()=>{pick(i.version);page('Markups')}}>View review v{i.version}</button>}</article>)}
+ </>}
  {['Inputs','Outputs'].includes(tab)&&<div key={tab}>
  <p>Link a specific Drive version. New uploads do not replace this reference.</p>
  {current.linkable&&<form key={current.revision} onSubmit={e=>{e.preventDefault();const f=files.find(x=>String(x.id)===e.currentTarget.elements.asset.value);if(f)run('link',{kind:tab.slice(0,-1),file:f.id,version:f.version})}}>
  <label>Project file<select name="asset" required defaultValue=""><option value="">Select a file</option>{files.map(f=><option key={f.id} value={f.id} disabled={current.links.some(l=>l.file===f.id&&l.version===f.version&&l.kind+'s'===tab)}>{f.path} · v{f.version}</option>)}</select></label>
  <button className="dr-blue" disabled={busy||!files.length}>Link {tab==='Inputs'?'input':'output'}</button></form>}
  {tab==='Outputs'&&[...(current.publications||[])].reverse().map(p=><article className="dr-pub" key={p.version}>
+ {current.downloadable&&p.entries.some(e=>e.ext==='pdf')&&<p><button onClick={()=>{pick(p.version);page('Markups')}}>View markups v{p.version}</button></p>}
  <strong>Publisher · v{p.version} · {p.code} — {p.title}</strong>
  <p>Revit model #{current.binding.model} · {new Date(p.at).toLocaleString()} · {p.email}</p>
  {p.entries.map(f=><div key={f.name}><button disabled={busy||!current.downloadable} onClick={()=>send({op:'getOutput',id,version:p.version,sum:f.sum,name:f.name})}>{f.name}</button><small>{Math.ceil(f.size/1024)} KB</small></div>)}
