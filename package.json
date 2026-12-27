@@ -17,9 +17,11 @@
     "react": "^19.2.5",
     "react-dom": "^19.2.5",
     "react-router-dom": "^7.14.1",
+    "read-excel-file": "5.8.8",
     "recharts": "^3.8.1",
     "tailwindcss": "^4.2.2",
-    "three": "^0.184.0"
+    "three": "^0.184.0",
+    "write-excel-file": "2.3.10"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.4",

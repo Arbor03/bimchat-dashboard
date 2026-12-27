@@ -1,4 +1,5 @@
 import Invitations from '../components/Invitations'
+import Register from '../components/Register'
 import TeamAccess from '../components/TeamAccess'
 import { useState, useEffect, useRef, lazy, Suspense } from 'react'
 import axios from 'axios'
@@ -708,7 +709,7 @@ export default function Dashboard({ token, onLogout }) {
             <div className="bc-page-heading"><div><h1>{pages[activeTab]?.[0]}</h1><p>{pages[activeTab]?.[1]}</p></div></div>
             {activeTab === 'archive' && <ProjectArchive key={openedProject.id} projectId={openedProject.id} token={token} onModels={() => { setSelectedFile(null); navigate('files') }} />}
             {activeTab === 'models' && <ModelBrowser key={openedProject.id} files={openedProject.files || []} folders={folders} selected={federatedSel} onToggle={toggleFederated} onSelect={setFederatedSel} onClear={clearFederated} onOpen={openFederated} onOpenOne={open3D} onManage={() => { setSelectedFile(null); navigate('files') }} />}
-            {activeTab === 'documentation' && <div className="bc-surface bc-empty"><Icon name="document" size={38} /><h3>Your deliverable register</h3><p>Deliverables have not been set up for this project. Browse the existing drawings, reports and supporting documents in Project files.</p><button className="bc-button is-primary" onClick={() => navigate('archive')}>Browse project files</button></div>}
+            {activeTab === 'documentation' && <Register key={openedProject.id} projectId={openedProject.id} token={token}/>}
             {activeTab === 'overview' && (
               <div>
                 <div className="grid grid-cols-3 gap-4 mb-6">
