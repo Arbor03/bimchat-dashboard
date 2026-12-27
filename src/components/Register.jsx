@@ -3,6 +3,7 @@ import {API} from '../api'
 import Icon from './Icon'
 import './Register.css'
 import Redlines from './Redlines'
+import Transmittals from './Transmittals'
 const columns={code:'Code',title:'Title',kind:'Type',discipline:'Discipline',pack:'Package',assignee:'Assigned to',reviewer:'Reviewer',due:'Due date'}
 const header=Object.values(columns)
 const today=()=>new Date(Date.now()-new Date().getTimezoneOffset()*60000).toISOString().slice(0,10)
@@ -75,13 +76,17 @@ export default function Register({projectId,token,tasks,refreshTasks,jump}){
    }
    set(result)
    if(cmd?.op==='createTask')refreshTasks()
-   if(!cmd&&jump&&!data){
+   if(!cmd&&jump?.revit&&!data){
+    const r=result.items.find(x=>x.id===jump.id)
+    if(r){select(r.id);choose(r.folder);pick(jump.version||0);page(jump.tab||'Progress');open('record')}
+    else fail('Sheet unavailable.')
+   }else if(!cmd&&jump&&!data){
     const r=result.items.find(x=>x.id===jump.id&&x.downloadable&&x.binding?.model===jump.model)
     const m=r?.marks.filter(x=>x.id===jump.mark&&x.task===jump.task).sort((a,b)=>b.version-a.version)[0]
     if(m){select(r.id);pick(m.version);page('Markups');open('record')}
     else fail('This markup is no longer available.')
    }
-   if(cmd&&cmd.op!=='issuePackage'){open(cmd.op==='create'?'':'record');comment('');preview([])}
+   if(cmd&&!['issuePackage','transmit','acknowledge'].includes(cmd.op)){open(cmd.op==='create'?'':'record');comment('');preview([])}
    return true
   }catch(e){if(!signal?.aborted)fail(e.message)}
   finally{if(!signal?.aborted)lock(false)}
@@ -137,7 +142,7 @@ export default function Register({projectId,token,tasks,refreshTasks,jump}){
  const download=template=>excel(template?[]:visible,template).catch(()=>fail('Unable to export workbook.'))
  return <section className="dr">
  <header><div><h2>Document register</h2><small>{items.length} deliverables · {items.filter(r=>r.status==='Reviewed').length} reviewed</small></div>
- <div className="dr-line"><button onClick={()=>send()} disabled={busy}>Refresh</button><button onClick={()=>open('packages')}>Revision packages</button><button disabled={!visible.length} onClick={()=>download(false)}>Export Excel</button>
+ <div className="dr-line"><button onClick={()=>send()} disabled={busy}>Refresh</button><button onClick={()=>open('packages')}>Revision packages</button><button onClick={()=>open('deliveries')}>Transmittals</button><button disabled={!visible.length} onClick={()=>download(false)}>Export Excel</button>
  {managers.length>0&&<><button onClick={()=>start('import')}>Import Excel</button><button className="dr-blue" onClick={()=>start('new')}>+ New deliverable</button></>}</div></header>
  {!mode&&warning}
  <div className="dr-tabs">{['All','My work','My reviews','Overdue'].map(x=><button key={x} aria-pressed={filter===x} onClick={()=>change(x)}>{x}</button>)}</div>
@@ -147,6 +152,7 @@ export default function Register({projectId,token,tasks,refreshTasks,jump}){
  <tbody>{visible.map(r=><tr key={r.id} onClick={()=>{pick(0);select(r.id);choose(r.folder);open('record');page('Progress');fail('')}}>{Object.keys(columns).map(k=><td key={k} className={k==='due'&&late(r)?'dr-late':''}>{k==='code'?<button>{r.code}</button>:r[k]||'—'}</td>)}<td>{badge(r)}</td><td>{r.issues?.at(-1)?.label||"—"}</td></tr>)}</tbody></table></div>
  {!visible.length&&<div className="dr-empty"><Icon name="document" size={30}/><h3>{items.length?'No matches':'No deliverables yet'}</h3>{items.length?'Adjust your filters.':managers.length?'Plan a drawing, report or model before its files are ready.':'Your assigned documents will appear here.'}</div>}
  <footer>Showing {visible.length} of {items.length}</footer>
+ {mode==='deliveries'&&<Panel close={close} title="Transmittals">{warning}<Transmittals {...{data,busy,send}}/></Panel>}
  {mode==='packages'&&<Panel close={close} title="Revision packages">{warning}<PackageIssue items={items} send={send} busy={busy}/></Panel>}
  {['new','edit'].includes(mode)&&<Panel close={close} title={selected?'Edit deliverable':'New deliverable'}>
  <form onSubmit={save}>{folderMenu}
@@ -166,14 +172,16 @@ export default function Register({projectId,token,tasks,refreshTasks,jump}){
  <div className="dr-tabs">{['Progress','Inputs','Outputs',...(pdf?['Markups']:[]),...(current.downloadable&&current.publications.filter(p=>p.entries.some(f=>f.ext==='pdf')).length>1?['Compare Sheets']:[]),'Revisions','History'].map(x=><button key={x} aria-pressed={tab===x} onClick={()=>{pick(x==='Compare Sheets'?current.publications.filter(p=>p.entries.some(e=>e.ext==='pdf')).at(-1).version:0);page(x)}}>{x}</button>)}</div>
  {tab==='Progress'&&<>
  <div className="dr-grid">{Object.entries(columns).slice(2).map(([k,label])=><div key={k}><small>{label}</small><p>{current[k]||'—'}</p></div>)}</div>
- <p>Access folder · {area.name}</p>
+ <p>Access folder · {area?.name}</p>
+ {latest&&<p>Current publication · v{latest.version} · {(current.marks||[]).filter(m=>m.version===latest.version&&!m.resolved&&m.visibility!=='Personal').length} open shared comments · {unresolved} blocking</p>}
+ <details><summary>Review decisions</summary>{current.history.filter(h=>['Complete review','Request changes','Reopen','Submit for review','Start review'].includes(h.action)).reverse().map((e,k)=><p key={k}>{e.action==='Complete review'?'Approved':e.action} {e.version?'· v'+e.version:''} · {e.email} · {new Date(e.at).toLocaleString()} {e.note}</p>)}</details>
  {current.status==='Changes requested'&&<p className="dr-alert">{current.history.filter(e=>e.action==='Request changes').at(-1)?.note}</p>}
  {current.actions.includes('Submit for review')&&<p>A reviewer and a current output are required for review.</p>}
  {current.status==='Reviewed'&&<p>Review complete. Open Revisions to issue the reviewed sheet.</p>}
  {current.status==='Issued'&&<p>Issued {current.issues.at(-1).label} · Locked. Start the next revision to publish a new version.</p>}
  {unresolved>0&&<p className="dr-alert">{unresolved} blocking {unresolved===1?'comment':'comments'} on v{latest.version}. Resolve them in Markups before completing review.</p>}
  {current.actions.length>0&&<><label>Note<input value={note} maxLength={500} placeholder="Required when requesting changes" onChange={e=>comment(e.target.value)}/></label>
- <footer>{current.actions.map(op=><button className={op==='Request changes'?'':'dr-blue'} disabled={busy||op==='Complete review'&&unresolved>0||op==='Request changes'&&!note.trim()||op==='Submit for review'&&(!current.reviewer||!current.publications?.length&&!current.links.some(l=>l.kind==='Output'&&l.version&&l.version===l.latest))} key={op} onClick={()=>run(op,{note})}>{op}</button>)}</footer></>}</>}
+ <footer>{current.actions.map(op=><button className={op==='Request changes'?'':'dr-blue'} disabled={busy||op==='Complete review'&&unresolved>0||op==='Request changes'&&!note.trim()||op==='Submit for review'&&(!current.reviewer||!current.publications?.length&&!current.links.some(l=>l.kind==='Output'&&l.version&&l.version===l.latest))} key={op} onClick={()=>run(op,{note})}>{op==='Complete review'?'Approve':op}</button>)}</footer></>}</>}
  {(tab==='Markups'||tab==='Compare Sheets')&&active&&current.downloadable&&active.entries.some(e=>e.ext==='pdf')&&<Redlines compare={tab==='Compare Sheets'} pick={pick} tasks={tasks} email={data.email} focus={jump?.id===current.id?jump.mark:null} key={[current.id,tab,active.version].join(':')} row={current} pub={active} busy={busy} run={run} url={url} token={token}/>}
  {tab==='Markups'&&!current.downloadable&&<p>Download permission is required for PDF review.</p>}
  {tab==='Revisions'&&<>
