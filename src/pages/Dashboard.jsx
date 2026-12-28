@@ -1,3 +1,4 @@
+import Workspace from '../components/Workspace'
 import Planning from '../components/Planning'
 import {IssueLinks,issueRequest} from '../components/IssueActions'
 import {SavedSets} from '../components/Federation'
@@ -129,11 +130,12 @@ export default function Dashboard({ token, onLogout }) {
     setLoading(false)
   }
 
-  const openProject = async (projectId) => {
+  const [focusTask,focus]=useState(null)
+  const openProject = async (projectId,tab='overview',task=null) => {
     try {
       const res = await axios.get(`${API}/projects/${projectId}`, { headers })
       setOpenedProject(res.data)
-      setActiveTab('overview')
+      setJump(null);focus(task);setActiveTab(tab)
       setModelsExpanded(false)
       setSelectedFile(null); setFolders([]); setNewFolderParent(undefined); setExpandedFolders({}); setMobileNav(false)
       setTasks([]); setUsers([]); setAttachmentsMap({})
@@ -681,7 +683,7 @@ export default function Dashboard({ token, onLogout }) {
           </div>
 
           {import.meta.env.VITE_TEAM_ACCESS==='1'&&<Invitations token={token} refresh={loadProjects}/>}
-          {loading ? (
+          <Workspace token={token} projects={projects} open={openProject} enabled={import.meta.env.VITE_TEAM_ACCESS==="1"}>{(summary,companyProjects)=>(loading ? (
             <div className="text-center text-gray-500 py-20">Loading...</div>
           ) : projects.length === 0 ? (
             <div className="bg-white rounded-xl shadow p-10 text-center text-gray-500">
@@ -690,7 +692,7 @@ export default function Dashboard({ token, onLogout }) {
             </div>
           ) : (
             <div className="grid grid-cols-3 gap-4">
-              {projects.map(p => (
+              {companyProjects?.length===0&&<p>No linked projects available.</p>}{projects.filter(p=>!companyProjects||companyProjects.includes(p.id)).map(p => (
                 <div key={p.id} onClick={() => openProject(p.id)}
                   className="bg-white rounded-xl shadow p-5 cursor-pointer hover:shadow-lg transition border-l-4 border-blue-600">
                   <div className="flex justify-between items-start mb-2">
@@ -708,7 +710,7 @@ export default function Dashboard({ token, onLogout }) {
                   )}
                   <div className="flex gap-4 text-xs text-gray-500 border-t pt-2">
                     <span>👥 {p.member_count ?? 0} members</span>
-                    <span>📋 {p.task_count ?? 0} tasks</span>
+                    <span>📋 {summary.find(x=>x.id===p.id)?.total ?? p.task_count ?? '–'} tasks · {summary.find(x=>x.id===p.id)?.closed ?? '–'} closed</span>
                   </div>
                   <div className="mt-2 text-xs text-gray-400">
                     Your role: <span className="font-medium text-blue-700">{p.my_role || 'Member'}</span>
@@ -716,7 +718,7 @@ export default function Dashboard({ token, onLogout }) {
                 </div>
               ))}
             </div>
-          )}
+          ))}</Workspace>
         </div>
       )}
 
@@ -838,7 +840,7 @@ export default function Dashboard({ token, onLogout }) {
                   </thead>
                   <tbody>
                     {tasks.map(task => (
-                      <tr key={task.id} className="border-b hover:bg-gray-50">
+                      <tr key={task.id} ref={task.id===focusTask?el=>{if(el && !el.dataset.focused){el.dataset.focused="1";el.scrollIntoView({block:"center"})}}:undefined} className={task.id===focusTask?"border-b bg-blue-50":"border-b hover:bg-gray-50"}>
                         <td className="px-4 py-3 font-medium">{task.description}<IssueLinks task={task} issues={issueList} files={openedProject.files||[]} open={setViewerFiles}/>
                           {links.filter(l=>l.project===openedProject.id&&l.task===task.id&&l.model===task.file_id).map(l=>
                             <button key={l.key} className="block text-blue-700 underline mt-1 text-xs" onClick={()=>{navigate('documentation');setJump(l)}}>Open markup · {l.code} · v{l.version}</button>)}

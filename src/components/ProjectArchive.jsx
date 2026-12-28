@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import axios from 'axios'
 import Icon from './Icon'
+import DriveDocuments from './DriveDocuments'
 import RevisionList from './RevisionList'
 import FolderActions from './FolderActions'
 
@@ -92,6 +93,7 @@ export default function ProjectArchive({ projectId, token, onModels }) {
     finally { setDownloading(false) }
   }
   return <section aria-label="Project archive">
+    <DriveDocuments key={projectId} projectId={projectId} token={token} refresh={refresh} onChanged={reload}/>
     <div className="bc-toolbar"><span className="bc-muted">{loading ? 'Loading project files…' : `${files.length} files · ${directories.size - 1} folders`}</span><div className="bc-actions"><button className="bc-button" onClick={onModels}><Icon name="model" size={17} />Linked models & folders</button><button className="bc-button" onClick={reload} disabled={loading}><Icon name="refresh" size={17} />Refresh</button></div></div>
     {error && <div className="bc-error" role="alert">{error}<button className="bc-button" onClick={reload}>Try again</button></div>}
     {!error && <div className="bc-archive-layout"><aside className="bc-folder-tree" aria-label="Project folders">{tree()}</aside><div className="bc-archive-content">

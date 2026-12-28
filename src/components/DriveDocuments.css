@@ -1,0 +1,11 @@
+.drive53{border:1px solid #d6e2ee;background:#fff;padding:15px 18px;border-radius:12px;margin:10px 0;color:#22374a;font-size:14px}
+.drive53 summary{cursor:pointer;font-weight:650;color:#175a96}
+.drive53 p{color:#51677c;padding:10px 0;font-size:13px}
+.drive53 fieldset{border:none;min-width:0;padding:0}
+.drive53-row{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:9px 0;border-top:1px solid #e6edf5}
+.drive53-row strong{flex:1;min-width:120px;overflow-wrap:anywhere}
+.drive53 :is(button,select,input){border:1px solid #d2deec;border-radius:7px;color:#155887;background:white;font-size:13px;padding:6px 10px;max-width:100%}
+.drive53 button:hover,.drive53 form{background:#edf6ff}
+.drive53 form{padding:12px;border-radius:9px}
+.drive53 button[type=submit]{background:#135eac;color:white}
+.drive53 [role=alert]{color:#b3261e}
