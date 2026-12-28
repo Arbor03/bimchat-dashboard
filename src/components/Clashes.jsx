@@ -4,6 +4,7 @@ import * as T from 'three'
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js'
 import {IssueActions,issueRequest,samePair} from './IssueActions'
 import './Clashes.css'
+import {register} from './issueRegister'
 
 const fmt=x=>x.toLocaleString('en-GB',{maximumFractionDigits:2})
 const modelLabel=f=>f.name+' · #'+f.id+' · v'+f.version
@@ -86,6 +87,17 @@ export default function Clashes({models,versions,frags,close,project,me,token,fo
  const [files]=useState(()=>models.map(f=>({...f,version:versions.current[f.id],model:frags.current.list.get('file-'+f.id)})))
  const [catalog,setCatalog]=useState(null),[scope,configure]=useState({first:'',second:'',a:'',b:'',min:'0'}),[busy,wait]=useState('Reading model categories…'),[result,save]=useState(null),[query,search]=useState(''),[choice,pick]=useState(null),[error,fail]=useState('')
  const [info,link]=useState(null),[notice,say]=useState(''),[posting,post]=useState(false),[verification,verify]=useState('')
+ const registerHost=useRef(null)
+ const [listed,toggleRegister]=useState(false)
+ useEffect(()=>{
+  if(listed&&info&&registerHost.current){
+   const host=registerHost.current
+   register(host,info,cmd=>{if(!posting)send(cmd)},i=>{
+    if(i.pair.every(a=>files.some(f=>f.id===a.file))&&catalog&&!busy){toggleRegister(false);run(i)}
+    else say('Load both models in the federation before inspecting this issue.')
+   })
+  }
+ },[listed,info,catalog,busy,posting])
  const viewpoint=useRef(),automatic=useRef(false)
  async function send(cmd){
   post(true);say('')
@@ -103,7 +115,7 @@ export default function Clashes({models,versions,frags,close,project,me,token,fo
    const item=available.find(i=>i.id===focus)
    if(item)run(item)
    else if(focus)say('Issue unavailable for the loaded models.')
-   else if(available.some(i=>i.pair.some(a=>files.some(f=>f.id===a.file&&+f.version!==a.version))))run()
+   else if(available.length)toggleRegister(true)
   }
  },[catalog,info,busy])
  const job=useRef(null),dialog=useRef()
@@ -211,8 +223,10 @@ export default function Clashes({models,versions,frags,close,project,me,token,fo
  <div className="clBar">
  <select aria-label="Saved 3D issues" value="" disabled={posting||!!busy||!catalog} onChange={e=>{const i=available.find(x=>x.id===e.target.value);if(i)run(i)}}>
  <option disabled value="">3D Issues ({available.length}) · Check loaded versions</option>{available.map(i=><option key={i.id} value={i.id}>{i.title} · {i.accepted?'Accepted':i.taskStatus}</option>)}</select>
+ <button disabled={!info||!!busy||posting} onClick={()=>toggleRegister(!listed)}>{listed?'Hide register':'Clash register'}</button>
  <button disabled={posting||!!busy} onClick={()=>send()}>Refresh issues</button>
  <span role="status">{notice||verification}</span></div>
+ {listed&&<div ref={registerHost} style={{flexShrink:0}}/>}
  {error&&<p role="alert">{error}</p>}
  {busy&&<div className="clBar" role="status">{busy}{catalog&&<button onClick={cancel}>Cancel check</button>}</div>}
  {!result&&!busy&&catalog&&<div className="clIntro"><h3>Models in scope</h3>
