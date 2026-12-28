@@ -1,3 +1,4 @@
+import Clashes from './Clashes'
 import {useState} from 'react'
 import './Federation.css'
 import {Color} from 'three'
@@ -29,6 +30,7 @@ export function SavedSets({identity,files,open}){
 }
 
 export default function Federation({identity,models,retry,versions,status,hidden,display,active,activate,fit,frags,close}){
+ const [scan,review]=useState(false)
  const [busy,wait]=useState(false)
  const [title,name]=useState(''),[note,message]=useState(''),[pin,lock]=useState(true)
  const ready=models.filter(f=>status[f.id]==='ready'),shown=ready.filter(f=>!hidden.includes(f.id))
@@ -58,6 +60,8 @@ export default function Federation({identity,models,retry,versions,status,hidden
   <div className="fedRow"><strong>Federated models</strong><button onClick={close}>Close</button></div>
   <div className="fedRow"><span>{shown.length} visible · {ready.length} loaded</span><button onClick={()=>{display([]);activate(null)}}>Show all</button><button disabled={!shown.length} onClick={()=>fit()}>Fit visible</button></div>
   <div className="fedRow"><button disabled={busy||!ready.length} onClick={()=>tint(true)}>Color by model</button><button disabled={busy||!ready.length} onClick={()=>tint(false)}>Original colors</button></div>
+  <div className="fedRow"><button disabled={busy||ready.length<2||ready.length!==models.length} onClick={()=>review(true)}>Clash detection</button>{ready.length<2&&<small>Load two or more models</small>}</div>
+  {scan&&<Clashes models={models} versions={versions} frags={frags} close={()=>review(false)}/>}
   {models.some(f=>status[f.id]==='error')&&<button onClick={retry}>Retry failed models</button>}
   {models.map(f=>{
     const on=!hidden.includes(f.id),available=ready.includes(f),box=boxes[ready.indexOf(f)]
@@ -79,4 +83,3 @@ export default function Federation({identity,models,retry,versions,status,hidden
   <p role="status">{note||'Local set · Files keep their published positions.'}</p>
  </section>
 }
-

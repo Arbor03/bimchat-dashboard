@@ -14,6 +14,7 @@
     "@thatopen/components": "^3.4.6",
     "@thatopen/fragments": "^3.4.5",
     "axios": "^1.15.1",
+    "manifold-3d": "3.3.2",
     "pdfjs-dist": "5.4.624",
     "pdfmake": "0.2.23",
     "react": "^19.2.5",
