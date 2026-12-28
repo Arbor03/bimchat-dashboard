@@ -18,7 +18,8 @@ export async function extract(bytes,locate){
    const links=api.GetLineIDsWithType(id,type)
    for(let j=0;j<links.size();j++){
     const rel=api.GetLine(id,links.get(j)),fields=Object.create(null)
-    const sets=rel.RelatingType?get(rel.RelatingType).HasPropertySets:[rel.RelatingPropertyDefinition]
+    const linkedType=rel.RelatingType?get(rel.RelatingType):null
+    const sets=linkedType?linkedType.HasPropertySets:[rel.RelatingPropertyDefinition]
     for(const ref of sets||[]){
      if(!ref?.value)continue
      const s=get(ref)
@@ -27,7 +28,13 @@ export async function extract(bytes,locate){
       if(v?.value!=null)fields[s.Name.value+'.'+prop.Name.value]=v.value
      }
     }
-    for(const ref of rel.RelatedObjects||[])if(all.has(ref.value))Object.assign(all.get(ref.value).values,fields)
+    for(const ref of rel.RelatedObjects||[])if(all.has(ref.value)){
+     const row=all.get(ref.value)
+     if(linkedType)row.typeCategory=api.GetNameFromTypeCode(linkedType.type)
+     const store=linkedType?'typeValues':'instanceValues'
+     Object.assign(row[store]??=Object.create(null),fields)
+     Object.assign(row.values,fields)
+    }
    }
   }
   if(!all.size)throw Error('No IFC elements found')

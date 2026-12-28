@@ -1,3 +1,4 @@
+import Information from './Information'
 import {useState,useEffect,useMemo,useRef} from 'react'
 import {compute} from './estimateEngine'
 function estimateSummary(b){
@@ -21,6 +22,7 @@ function Table({cols,rows}){
 }
 export default function ProjectControls({projectId,name,token,tasks,me,navigate}){
  const [tab,open]=useState('Overview'),[data,put]=useState({}),[cfg,set]=useState(null),[dirty,mark]=useState(false),[error,fail]=useState(''),[saving,save]=useState(false)
+ const [mode,setMode]=useState('Snapshot')
  const [model,choose]=useState(''),[rows,load]=useState([]),[source,label]=useState(''),[busy,working]=useState(false),[reports,report]=useState(null),[tick,refresh]=useState(0)
  const worker=useRef(null),rev=useRef(0)
  async function request(path,body){
@@ -47,7 +49,7 @@ export default function ProjectControls({projectId,name,token,tasks,me,navigate}
    }
    if(!stop)put({...result,stats})
   }
-  request('controls').then(x=>{if(!stop)set(x)}).catch(e=>{if(!stop)fail(e.message)})
+  request('controls?information=1').then(x=>{if(!stop)set(x)}).catch(e=>{if(!stop)fail(e.message)})
   overview()
   return ()=>{stop=true;worker.current?.terminate()}
  },[projectId,token,tick])
@@ -82,7 +84,7 @@ export default function ProjectControls({projectId,name,token,tasks,me,navigate}
   save(true);fail('')
   try{
    if(phases.some(p=>p.hours===''||p.rate===''))throw Error('Complete all amounts')
-   const saved=await request('controls',cfg)
+   const saved=await request('controls?information=1',cfg)
    set(saved);mark(false)
   }catch(e){fail(e.message)}finally{save(false)}
  }
@@ -101,12 +103,13 @@ export default function ProjectControls({projectId,name,token,tasks,me,navigate}
       w.onerror=()=>reject(Error('Unable to parse IFC'))
       w.postMessage(bytes,[bytes])
      })
-     if(n===rev.current){load(items);label(sourceFile.name)}
+     if(n===rev.current){setMode('IFC');load(items);label(sourceFile.name)}
     }finally{w.terminate()}
    }else{
     const x=await request('quantities?model='+model)
     if(!x.snapshot)throw Error('Publish quantities from Revit first')
-    load(x.snapshot.rows.map(r=>({category:r.category,id:r.id,values:{...x.snapshot.typeVars[r.tid],...r.vals,UniqueId:r.uid}})))
+    setMode('Snapshot')
+    load(x.snapshot.rows.map(r=>({category:r.category,id:r.id,typeValues:x.snapshot.typeVars[r.tid]||{},instanceValues:r.vals,values:{...x.snapshot.typeVars[r.tid],...r.vals,UniqueId:r.uid}})))
     label(x.models.find(m=>m.id===x.model).name+' · R'+x.revision)
    }
   }catch(e){fail(e.message)}finally{working(false)}
@@ -144,6 +147,8 @@ export default function ProjectControls({projectId,name,token,tasks,me,navigate}
  <button disabled={!model||busy} onClick={()=>read()}>Check snapshot</button>
  <label>Local IFC <input type="file" disabled={busy} accept=".ifc" onChange={e=>{const f=e.target.files[0];if(f)read(f);e.target.value=''}}/></label></div>
  <p>Use * for all categories. IFC checks read element attributes and simple Pset values locally. Snapshots contain the exported Revit fields only.</p>
+ {Array.isArray(cfg?.information)&&<Information {...{cfg,change,source,rows,mode,name,projectId,token,me,tasks,request,dirty,saving}}/>}
+ <h3>General model rules</h3>
  <datalist id="cats48">{['*',...cats].map(x=><option key={x}>{x}</option>)}</datalist><datalist id="keys48">{fields.map(x=><option key={x}>{x}</option>)}</datalist>
  <fieldset disabled={!cfg?.admin||saving}><Table cols={['Category','Field / Pset.Property','Condition','Value','Severity','']} rows={rules.map((r,i)=>[input('rules',i,'category','text','cats48'),input('rules',i,'key','text','keys48'),...['op','value','severity'].map(k=>k==='value'?(r.op==='Required'?'—':input('rules',i,k)):<select value={r[k]} onChange={e=>edit('rules',i,k,e.target.value)}>{(k==='op'?['Required','Equals','Contains','Min','Max']:['Error','Warning']).map(v=><option key={v}>{v}</option>)}</select>),<button onClick={()=>remove('rules',i)}>Remove</button>])}/>
  <button onClick={()=>change({rules:[...rules,{category:'*',key:'Name',op:'Required',value:'',severity:'Error'}]})}>+ Rule</button></fieldset>

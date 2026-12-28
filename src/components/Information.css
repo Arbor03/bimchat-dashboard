@@ -1,0 +1,11 @@
+.pc48 .ir51{margin:16px 0;padding:16px;border:1px solid #d7e4ee;border-radius:12px;background:#fff}
+.ir51 .irFields,.ir51 .irCounts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(185px,100%),1fr));gap:10px;margin:15px 0}
+.irFields label{display:grid;gap:4px;text-transform:capitalize}
+.irFields input,.irFields select{min-width:0;text-transform:none}
+.irCounts>div{padding:14px;background:#eef5fc;border-radius:8px}
+.irCounts strong{display:block;font-size:21px}
+.irCounts>div:nth-child(2){color:#983a19;background:#fff2eb}
+.ir51 [role=status]{color:#834420;font-weight:600}
+.ir51 .pcBar{margin:10px 0}
+.ir51 .pcList{max-height:320px}
+.ir51 .pcList td{overflow-wrap:anywhere;min-width:78px}
