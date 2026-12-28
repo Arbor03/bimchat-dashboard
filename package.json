@@ -15,6 +15,7 @@
     "@thatopen/fragments": "^3.4.5",
     "axios": "^1.15.1",
     "pdfjs-dist": "5.4.624",
+    "pdfmake": "0.2.23",
     "react": "^19.2.5",
     "react-dom": "^19.2.5",
     "react-router-dom": "^7.14.1",

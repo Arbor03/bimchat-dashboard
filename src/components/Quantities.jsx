@@ -26,7 +26,16 @@ function run(d,index){
 function Grid({cols,rows}){
  return <div className="qtGrid"><table><thead><tr>{cols.map((v,i)=><th key={i}>{v}</th>)}</tr></thead><tbody>{rows.map((row,i)=><tr key={i}>{row.map((v,j)=><td key={j}>{v}</td>)}</tr>)}</tbody></table>{!rows.length&&<p>No matching rows.</p>}</div>
 }
-export default function Quantities({projectId,token,go3d}){
+import Estimates from './Estimates'
+export default function Quantities(props){
+ const [mode,set]=useState(0)
+ return <div style={{display:'flex',flexDirection:'column',minHeight:0,minWidth:0,flex:1}}>
+ <div className="qtSwitch">{['Project estimates','Model schedules'].map((x,i)=><button key={i} aria-pressed={mode===i} onClick={()=>set(i)}>{x}</button>)}</div>
+ <div style={{display:mode?'none':'flex',flex:1,minHeight:0}}><Estimates key={props.projectId} {...props} run={run}/></div>
+ <div style={{display:mode?'flex':'none',flex:1,minHeight:0}}><ModelQuantities {...props}/></div>
+ </div>
+}
+function ModelQuantities({projectId,token,go3d}){
  const [data,set]=useState(null),[idx,choose]=useState(0),[tab,page]=useState(0),[dirty,mark]=useState(''),[error,fail]=useState(''),[busy,wait]=useState(false),[prev,compare]=useState(null),[query,search]=useState(''),[extra,combine]=useState([]),[issues,only]=useState(false)
  const sequence=useRef(0)
  const path=API+'/projects/'+projectId+'/team-access/quantities'

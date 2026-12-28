@@ -106,4 +106,4 @@ function evaluate(row,s,types){
  return {row,values,checks,issues,cost}
 }
 
-export {evaluate,field,fresh}
+export {calc,evaluate,field,fresh}
