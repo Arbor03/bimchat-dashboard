@@ -756,7 +756,7 @@ export default function Dashboard({ token, onLogout }) {
             {activeTab === 'quantities' && <Quantities key={openedProject.id} projectId={openedProject.id} token={token} go3d={(id,element)=>{const f=openedProject.files?.find(x=>x.id===id);if(!isOnWeb(f))return false;setViewerFiles([{id,name:f.file_name,quantityElement:element}]);return true}} />}
             {activeTab==='controls'&&<ProjectControls key={openedProject.id} projectId={openedProject.id} name={projectName} tasks={tasks} token={token} me={userEmail} navigate={navigate}/>}
             {activeTab === 'warnings' && <Warnings key={openedProject.id} projectId={openedProject.id} token={token} />}
-            {activeTab === 'time' && <TimeReport key={openedProject.id} projectId={openedProject.id} token={token} />}
+            {activeTab === 'time' && <TimeReport projectName={openedProject.name} key={openedProject.id} projectId={openedProject.id} token={token} />}
             {activeTab === 'documentation' && <Register key={openedProject.id} projectId={openedProject.id} token={token} tasks={tasks} refreshTasks={()=>setTaskRevision(n=>n+1)} jump={jump?.project===openedProject.id?jump:null}/>}
             {activeTab === 'overview' && (
               <div>

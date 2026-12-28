@@ -1,3 +1,5 @@
+import {createPortal} from 'react-dom'
+import './TimePrint.css'
 import {useEffect,useState} from 'react'
 import {API} from '../api'
 const iso=d=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-')
@@ -5,7 +7,7 @@ const fmt=s=>[Math.floor(s/3600),Math.floor(s/60)%60,s%60].map(x=>String(x).padS
 const sum=rows=>rows.reduce((a,b)=>a+b.seconds,0)
 const box={padding:14,border:'1px solid #dae3ef',background:'white',borderRadius:10}
 const flex={display:'flex',alignItems:'center',gap:12,flexWrap:'wrap'}
-export default function TimeReport({projectId,token}){
+export default function TimeReport({projectId,token,projectName}){
  const [from,start]=useState(iso(new Date(Date.now()-6*86400000))),[to,end]=useState(iso(new Date()))
  const [data,set]=useState(null),[error,fail]=useState(''),[f,filter]=useState({}),[by,group]=useState('email'),[refresh,reload]=useState(0)
  const zone=Intl.DateTimeFormat().resolvedOptions().timeZone
@@ -39,12 +41,23 @@ export default function TimeReport({projectId,token}){
  return <section style={{...box,display:'grid',gap:18,color:'#203557'}}>
  <div style={flex}><strong>Time report · {data?.scope||'…'}</strong><span>{zone}</span>
  <label>From <input type="date" value={from} onChange={e=>start(e.target.value)}/></label><label>To <input type="date" value={to} onChange={e=>end(e.target.value)}/></label>
- <button onClick={()=>reload(refresh+1)}>Refresh</button><button disabled={!rows.length} onClick={download}>Export CSV</button><button onClick={()=>window.print()}>Print / PDF</button></div>
+ <button onClick={()=>reload(refresh+1)}>Refresh</button><button disabled={!rows.length} onClick={download}>Export CSV</button><button disabled={!data||!rows.length} onClick={()=>window.print()}>Print / PDF</button></div>
  {error?<p role="alert">{error}</p>:!data?<p>Loading time entries…</p>:<>
  <div style={flex}>{['team','email','name','activity'].map(k=><select key={k} aria-label={labels[k]||'Team'} style={{...box,padding:8,maxWidth:300}} value={f[k]||''} onChange={e=>filter({...f,[k]:e.target.value})}><option value="">All · {labels[k]||'Team'}</option>{[...new Set(k==='team'?teams.map(t=>t.name):all.map(r=>value(r,k)))].sort().map(a=><option key={a}>{a}</option>)}</select>)}<button onClick={()=>filter({})}>Reset</button></div>
  <div style={flex}>{['Total','Revit','Consultation','External','Processing'].map(k=><div key={k} style={{...box,flex:1}}>{k}<div style={{fontSize:23,fontWeight:650,marginTop:6}}>{fmt(k==='Total'?total:sum(rows.filter(r=>r.activity===k)))}</div></div>)}</div>
  <div style={flex}>Group by {Object.entries(labels).map(([k,v])=><button key={k} style={{...box,padding:8,background:k===by?'#2058b5':'white',color:k===by?'white':'#203557'}} onClick={()=>group(k)}>{v}</button>)}</div>
  {!rows.length?<p>No synced time for this selection.</p>:stats.map(({label,s})=><div key={label}><div style={{...flex,justifyContent:'space-between'}}><span>{label}</span><b>{fmt(s)}</b></div><div style={{marginTop:6,height:6,borderRadius:4,background:'#e6edf7'}}><div style={{height:6,borderRadius:4,background:'#2871cf',width:100*s/total+'%'}}/></div></div>)}
+ {createPortal(<article className="timePrint">
+  <header><strong>BIM LINK &nbsp; / &nbsp; TIME REPORT</strong><span>{data.scope} · {zone}</span></header>
+  <h1>{projectName||'Project #'+projectId}</h1>
+  <p>{from} — {to} · Inclusive dates</p>
+  {Object.values(f).some(Boolean)&&<p className="tpFilters">{Object.entries(f).filter(([,v])=>v).map(([k,v])=>(labels[k]||'Team')+': '+v).join(' · ')}</p>}
+  <div className="tpSummary">{['Total','Revit','Consultation','External','Processing'].map(k=><div key={k}>{k}<strong>{fmt(k==='Total'?total:sum(rows.filter(r=>r.activity===k)))}</strong></div>)}</div>
+  <table><thead><tr><th>{labels[by]}</th><th>Time (h:m:s)</th><th>Share</th></tr></thead>
+  <tbody>{stats.map(({label,s})=><tr key={label}><td>{label}</td><td>{fmt(s)}</td><td>{(total?100*s/total:0).toFixed(1)}%</td></tr>)}
+  <tr className="tpTotal"><td>Total</td><td>{fmt(total)}</td><td>{total?'100%':'—'}</td></tr></tbody></table>
+  <footer>Synced working time only. Idle and paused time excluded. Team membership reflects current permissions.</footer>
+ </article>,document.body)}
  <small>Synced working time · hours:minutes:seconds. Idle and paused time excluded. Team membership reflects current permissions.</small></>}
  </section>
 }

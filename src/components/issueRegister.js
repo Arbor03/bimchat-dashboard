@@ -1,5 +1,5 @@
 // Shared by the Web and Revit clash windows. Render untrusted values as text only.
-export function register(host,data,submit,inspect){
+export function register(host,data,submit,inspect,onVisible){
  const root=host.shadowRoot||host.attachShadow({mode:'open'})
  const previous=root.querySelector('form')
  const state=previous?Object.fromEntries(new FormData(previous)):{}
@@ -91,6 +91,7 @@ export function register(host,data,submit,inspect){
    (!b.value||i.owner?.discipline===b.value)&&(!c.value||who(i)===c.value)&&(!d.value||geo(i)===d.value)&&(!e.value||status(i)===e.value)&&
    (!f.value||i.history.some(h=>(h.versions||h.geometry?.versions||[]).some((v,j)=>i.pair[j].file+':'+v===f.value)))&&
    (i.title+' '+i.pair.map(x=>x.element).join(' ')).toLowerCase().includes(search.value.trim().toLowerCase()))
+  onVisible?.(filtered)
   for(const i of filtered){
    const tr=el(body,'tr')
    button(el(tr,'td'),i.title,()=>open(i))

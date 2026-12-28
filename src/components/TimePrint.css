@@ -1,0 +1,23 @@
+.timePrint { display:none }
+@media print {
+ body:has(> .timePrint) > :not(.timePrint) { display:none!important }
+ html:has(.timePrint), body:has(> .timePrint) { display:block!important; overflow:visible!important; height:auto!important; width:auto!important; padding:0!important; margin:0!important; background:white!important }
+ .timePrint { display:block!important; color:#183550; font:10pt/1.45 Arial,sans-serif; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; print-color-adjust:exact; -webkit-print-color-adjust:exact }
+ .timePrint header { display:flex; justify-content:space-between; align-items:center; border-bottom:2pt solid #18629a; padding-bottom:8pt; font-size:9pt }
+ .timePrint header strong { letter-spacing:1pt; color:#18629a }
+ .timePrint h1 { font-size:21pt; line-height:1.2; font-weight:700; margin:18pt 0 4pt }
+ .timePrint p { margin:3pt 0; color:#405a72 }
+ .timePrint .tpFilters { font-size:9pt }
+ .tpSummary { display:grid; grid-template-columns:repeat(5,1fr); background:#edf4fa; margin:16pt 0; break-inside:avoid }
+ .tpSummary div { padding:9pt 5pt; font-size:8pt; text-align:center; border:1px solid #ccdeed }
+ .tpSummary div:first-child { color:white; background:#174776 }
+ .tpSummary strong { display:block; font-size:11pt; margin-top:3pt }
+ .timePrint table { width:100%; border-collapse:collapse; table-layout:fixed }
+ .timePrint thead { display:table-header-group }
+ .timePrint tr { break-inside:avoid }
+ .timePrint td,.timePrint th { padding:6pt; border-bottom:1px solid #cedeec; text-align:right }
+ .timePrint th { background:#174776; color:white }
+ .timePrint :is(td,th):first-child { width:59%; text-align:left }
+ .timePrint .tpTotal { font-weight:bold; background:#edf4fa }
+ .timePrint footer { border-top:1pt solid #b6ccde; margin-top:20pt; padding-top:7pt; color:#415c73; font-size:8pt }
+}
