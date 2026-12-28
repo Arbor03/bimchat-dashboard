@@ -1,3 +1,4 @@
+import {createPortal} from 'react-dom'
 import {useState,useEffect,useRef} from 'react'
 import {issueRequest} from './IssueActions'
 import {register} from './issueRegister'
@@ -70,6 +71,6 @@ export default function Coordination({projectId,token,me,name}){
   return <p key={i}>{t.title} · {t.guids.join(' / ')} · {t.note} <button disabled={busy||matches.length>1||t.guids.length!==2||(!match&&(!pick[0]||!pick[1]||pick[0]===pick[1]))} onClick={()=>apply(t,match)}>{t.guids.length!==2?'Requires two components':matches.length>1?'Ambiguous pair':match?'Append note':'Create issue'}</button></p>
  })}</>}
  <div inert={busy?true:undefined} ref={host}/>
- <div className="pcPrint"><h2>{name} · Coordination · {visible.length} of {data?.issues.length??0} · {new Date().toLocaleDateString()}</h2>{rows.slice(1).map((row,i)=><section key={i}><h3>{row[0]}</h3>{row.slice(1).map((x,j)=><div key={j}><strong>{rows[0][j+1]} </strong>{x}</div>)}</section>)}</div>
+ {createPortal(<div className="pcPrint"><h2>{name} · Coordination · {visible.length} of {data?.issues.length??0} · {new Date().toLocaleDateString()}</h2>{rows.slice(1).map((row,i)=><section key={i}><h3>{row[0]}</h3>{row.slice(1).map((x,j)=><div key={j}><strong>{rows[0][j+1]} </strong>{x}</div>)}</section>)}</div>,document.body)}
  </div>
 }
