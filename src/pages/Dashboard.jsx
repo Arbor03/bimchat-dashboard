@@ -3,6 +3,7 @@ import {SavedSets} from '../components/Federation'
 import Invitations from '../components/Invitations'
 import Quantities from '../components/Quantities'
 import Warnings from '../components/Warnings'
+import ProjectControls from '../components/ProjectControls'
 import TimeReport from '../components/TimeReport'
 import Register from '../components/Register'
 import TeamAccess from '../components/TeamAccess'
@@ -152,7 +153,7 @@ export default function Dashboard({ token, onLogout }) {
 
   // Keep the project counters and task list current without reloading the workspace.
   const [taskRevision, setTaskRevision] = useState(0)
-  const showTasks = !viewerFiles && ['tasks','overview','documentation'].includes(activeTab)
+  const showTasks = !viewerFiles && ['tasks','overview','documentation','controls'].includes(activeTab)
   const [jump, setJump] = useState(null)
   const [issueList,setIssues]=useState([])
   useEffect(()=>{
@@ -648,6 +649,7 @@ export default function Dashboard({ token, onLogout }) {
     archive: ['Project files', 'Models, drawings, reports and supporting documents in one place.'],
     models: ['3D Models', 'Select one or more published models to open together.'],
     quantities: ['Quantities & Cost','Calculate and check quantities from Revit.'],
+    controls: ['Project dashboard','Quality, coordination and project budgets.'],
     warnings: ['Warning Manager','Review Revit warnings and model health.'],
     time: ['Time tracking','Review hours by member, model, activity and day.'],
     documentation: ['Documentation', 'Track the documents and drawings your project needs to deliver.'],
@@ -735,6 +737,7 @@ export default function Dashboard({ token, onLogout }) {
                 </div>}
               </div>
               <SidebarItem icon="document" label="Quantities & Cost" active={activeTab === 'quantities' && !viewerFiles} onClick={() => navigate('quantities')} />
+              <SidebarItem icon="document" label="Project dashboard" active={activeTab==='controls'&&!viewerFiles} onClick={()=>navigate('controls')} />
               <SidebarItem icon="document" label="Warning Manager" active={activeTab === 'warnings' && !viewerFiles} onClick={() => navigate('warnings')} />
               <SidebarItem icon="document" label="Time tracking" active={activeTab === 'time' && !viewerFiles} onClick={() => navigate('time')} />
               <SidebarItem icon="document" label="Documentation" active={activeTab === 'documentation' && !viewerFiles} onClick={() => navigate('documentation')} />
@@ -751,6 +754,7 @@ export default function Dashboard({ token, onLogout }) {
             {activeTab === 'models' && !viewerFiles && <SavedSets key={"federations-"+openedProject.id} identity={[userEmail,openedProject.id]} files={openedProject.files||[]} open={setViewerFiles}/>}
             {activeTab === 'models' && <ModelBrowser key={openedProject.id} files={openedProject.files || []} folders={folders} selected={federatedSel} onToggle={toggleFederated} onSelect={setFederatedSel} onClear={clearFederated} onOpen={openFederated} onOpenOne={open3D} onManage={() => { setSelectedFile(null); navigate('files') }} />}
             {activeTab === 'quantities' && <Quantities key={openedProject.id} projectId={openedProject.id} token={token} go3d={(id,element)=>{const f=openedProject.files?.find(x=>x.id===id);if(!isOnWeb(f))return false;setViewerFiles([{id,name:f.file_name,quantityElement:element}]);return true}} />}
+            {activeTab==='controls'&&<ProjectControls key={openedProject.id} projectId={openedProject.id} name={projectName} tasks={tasks} token={token} me={userEmail} navigate={navigate}/>}
             {activeTab === 'warnings' && <Warnings key={openedProject.id} projectId={openedProject.id} token={token} />}
             {activeTab === 'time' && <TimeReport key={openedProject.id} projectId={openedProject.id} token={token} />}
             {activeTab === 'documentation' && <Register key={openedProject.id} projectId={openedProject.id} token={token} tasks={tasks} refreshTasks={()=>setTaskRevision(n=>n+1)} jump={jump?.project===openedProject.id?jump:null}/>}

@@ -26,6 +26,7 @@ function run(d,index){
 function Grid({cols,rows}){
  return <div className="qtGrid"><table><thead><tr>{cols.map((v,i)=><th key={i}>{v}</th>)}</tr></thead><tbody>{rows.map((row,i)=><tr key={i}>{row.map((v,j)=><td key={j}>{v}</td>)}</tr>)}</tbody></table>{!rows.length&&<p>No matching rows.</p>}</div>
 }
+import {ImportPrices} from './CostTools'
 import Estimates from './Estimates'
 export default function Quantities(props){
  const [mode,set]=useState(0)
@@ -124,6 +125,7 @@ function ModelQuantities({projectId,token,go3d}){
    <p>Save a version, then choose Check Web and Apply Web in Revit. New categories must first be published from Revit.</p>
   </>}
   {tab===2&&<>
+   <ImportPrices disabled={!rights.manage||dirty==='rules'||busy} apply={rows=>update('prices',(_,d)=>{d.prices=[...new Map([...d.prices,...rows].map(x=>[x.code,x])).values()]})}/>
    <p>Model price list · assign a code in Formulas & Rules. Unit and currency must match. Manage access required to edit catalogue prices.</p>
    <Grid cols={['Code','Description','Edition','Unit','Currency','Price']} rows={data.prices.map((p,i)=>['code','name','edition','unit','currency','rate'].map(k=>edit(p,k,v=>update('prices',(_,d)=>d.prices[i][k]=v),null,!rights.manage||dirty==='rules'||busy)))}/>
    <button disabled={!rights.manage||dirty==='rules'||busy} onClick={()=>update('prices',(_,d)=>d.prices.push({code:'',name:'',edition:'',unit:'pcs',currency:s.currency,rate:0}))}>+ Price</button>

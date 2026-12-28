@@ -4,6 +4,7 @@ import * as T from 'three'
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js'
 import {IssueActions,issueRequest,samePair} from './IssueActions'
 import './Clashes.css'
+import {editing} from './Coordination'
 import {register} from './issueRegister'
 
 const fmt=x=>x.toLocaleString('en-GB',{maximumFractionDigits:2})
@@ -108,6 +109,18 @@ export default function Clashes({models,versions,frags,close,project,me,token,fo
   finally{post(false)}
  }
  useEffect(()=>{send()},[])
+ useEffect(()=>{
+  if(!listed||busy||posting||!info)return
+  let stop=false
+  const timer=setInterval(async()=>{
+   if(document.hidden||editing(registerHost.current))return
+   try{
+    const x=await issueRequest(project,token)
+    if(!stop&&!editing(registerHost.current)&&JSON.stringify(x)!==JSON.stringify(info))link(x)
+   }catch{if(!stop)say('Refresh failed. Check connection and access.')}
+  },15000)
+  return ()=>{stop=true;clearInterval(timer)}
+ },[listed,busy,posting,info,project,token])
  const available=info?.issues.filter(i=>i.pair.every(a=>files.some(f=>f.id===a.file)))||[]
  useEffect(()=>{
   if(!automatic.current&&catalog&&info&&!busy){

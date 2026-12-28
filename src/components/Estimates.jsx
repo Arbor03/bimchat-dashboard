@@ -1,4 +1,5 @@
 import React,{useState,useEffect,useRef} from 'react'
+import {CostTools} from './CostTools'
 import {API} from '../api'
 import {blank,line,compute,columns,reports,pdfBlob,excel,format} from './estimateEngine'
 import './Estimates.css'
@@ -97,6 +98,7 @@ export default function Estimates({token,projectId,run}){
  {['Print preview','PDF','Excel'].map(m=><button key={m} disabled={!canPrint} onClick={()=>output(m)}>{m}</button>)}</div>
  {msg&&<p role="status">{msg}</p>}
  {errors.length>0&&<p role="alert">{errors.slice(0,3).join('  /  ')}</p>}
+ <CostTools key={d.id+'-'+revision} d={d} b={b} request={request} locked={locked} change={({code,name,unit,rate})=>add('Manual',{code,name,unit,rate})}/>
  <fieldset disabled={locked}>
  <div className="qtBar">{field(b,change,'name','Estimate name')}{field(b,change,'currency','Currency')}{field(b,change,'client','Client')}{field(b,change,'author','Prepared by')}</div>
  {design?<><div className="qtBar">

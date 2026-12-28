@@ -40,8 +40,8 @@ export function IssueActions({pair,files,info,me,issue,send,view,busy}){
  const original=issue.pair.every(x=>files.some(f=>f.id===x.file&&Number(f.version)===x.version))
  return <div className="clIssue">
  <b>{issue.title}</b> · {issue.accepted?'Accepted':issue.taskStatus} · {issue.assignee}
- <small>{targetModel.name} · Revit ID {issue.pair.find(x=>x.file===issue.target).element} · Original {issue.volume.toFixed(2)} cm³</small>
- <div className="clBar"><button onClick={()=>view.current.restore(issue.camera)}>Restore viewpoint</button>
+ <small>{targetModel.name} · Revit ID {issue.pair.find(x=>x.file===issue.target).element} · Original {issue.volume==null?'BCF · unmeasured':issue.volume.toFixed(2)+' cm³'}</small>
+ <div className="clBar"><button disabled={!issue.camera} onClick={()=>view.current.restore(issue.camera)}>Restore viewpoint</button>
  {targetModel.edit&&original&&<button disabled={busy} onClick={()=>act('viewpoint',{camera:view.current.read()})}>Update viewpoint</button>}
  <button onClick={()=>toggle(!expanded)}>{expanded?'Hide review':'Review & history'}</button></div>
  {expanded&&<>
