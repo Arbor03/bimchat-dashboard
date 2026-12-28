@@ -1508,6 +1508,14 @@ function Workspace({chosen,change,
   }, [filesKey])
 
   // ---------- focus an element from a stored link (element_id + file_id) ----------
+  const quantityFocus=useRef(null)
+  useEffect(()=>{
+    const f=modelList[0]
+    if(f?.quantityElement && modelStatus[f.id]==='ready' && quantityFocus.current!==f.quantityElement){
+      quantityFocus.current=f.quantityElement
+      focusElement(f.quantityElement,f.id)
+    }
+  },[modelStatus,filesKey])
   const focusElement = async (elementId, linkFileId) => {
     if (!elementId || elementId === -1) return
     const fragments = fragsRef.current
