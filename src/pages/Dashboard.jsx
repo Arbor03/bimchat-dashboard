@@ -1,3 +1,4 @@
+import {IssueLinks,issueRequest} from '../components/IssueActions'
 import {SavedSets} from '../components/Federation'
 import Invitations from '../components/Invitations'
 import Quantities from '../components/Quantities'
@@ -153,6 +154,14 @@ export default function Dashboard({ token, onLogout }) {
   const [taskRevision, setTaskRevision] = useState(0)
   const showTasks = !viewerFiles && ['tasks','overview','documentation'].includes(activeTab)
   const [jump, setJump] = useState(null)
+  const [issueList,setIssues]=useState([])
+  useEffect(()=>{
+    setIssues([])
+    if(activeTab!=='tasks'||!openedProject?.id||viewerFiles)return
+    const controller=new AbortController()
+    issueRequest(openedProject.id,token,null,controller.signal).then(x=>{if(!controller.signal.aborted)setIssues(x.issues)}).catch(()=>{})
+    return ()=>controller.abort()
+  },[activeTab,openedProject?.id,viewerFiles,token,taskRevision,tasks])
   const [links, setLinks] = useState([])
   useEffect(() => {
     setLinks([])
@@ -822,7 +831,7 @@ export default function Dashboard({ token, onLogout }) {
                   <tbody>
                     {tasks.map(task => (
                       <tr key={task.id} className="border-b hover:bg-gray-50">
-                        <td className="px-4 py-3 font-medium">{task.description}
+                        <td className="px-4 py-3 font-medium">{task.description}<IssueLinks task={task} issues={issueList} files={openedProject.files||[]} open={setViewerFiles}/>
                           {links.filter(l=>l.project===openedProject.id&&l.task===task.id&&l.model===task.file_id).map(l=>
                             <button key={l.key} className="block text-blue-700 underline mt-1 text-xs" onClick={()=>{navigate('documentation');setJump(l)}}>Open markup · {l.code} · v{l.version}</button>)}
                         </td>

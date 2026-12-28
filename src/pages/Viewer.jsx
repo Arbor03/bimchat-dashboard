@@ -837,7 +837,7 @@ function Workspace({chosen,change,
   const filesKey = modelList.map(m => m.id).join(',')
   const multi = modelList.length > 1
   const [retryScene,retryFailed]=useState(0)
-  const [federating,federate]=useState(false)
+  const [federating,federate]=useState(!!modelList[0]?.issueId)
   const [hidden,setHidden]=useState(()=>modelList.filter(f=>f.hidden).map(f=>f.id))
   const hiddenRef=useRef(hidden)
   function display(ids){
@@ -2263,7 +2263,7 @@ function Workspace({chosen,change,
         {/* 3D viewport */}
         <div className="bc-viewport">
           <div ref={containerRef} className="absolute inset-0" />
-          {federating&&<Federation identity={[userEmail,projectId]} models={modelList} retry={()=>retryFailed(x=>x+1)} versions={versions} status={modelStatus} hidden={hidden} display={display} active={activeFileId} activate={enter} fit={fitToLoaded} frags={fragsRef} close={()=>federate(false)}/>}
+          {federating&&<Federation token={token} identity={[userEmail,projectId]} models={modelList} retry={()=>retryFailed(x=>x+1)} versions={versions} status={modelStatus} hidden={hidden} display={display} active={activeFileId} activate={enter} fit={fitToLoaded} frags={fragsRef} close={()=>federate(false)}/>}
           {!overlayVisible && !clipMode && !regionMode && !contextMenu && !annotUrl && (
             <ElementHover canvas={containerRef.current} world={worldRef.current} caster={casterRef.current}
               files={modelList} activeFileId={activeFileId} selected={selected} />

@@ -2,6 +2,7 @@ import {useState,useEffect,useRef,useMemo} from 'react'
 import {createPortal} from 'react-dom'
 import * as T from 'three'
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js'
+import {IssueActions,issueRequest,samePair} from './IssueActions'
 import './Clashes.css'
 
 const fmt=x=>x.toLocaleString('en-GB',{maximumFractionDigits:2})
@@ -21,7 +22,7 @@ function frameMeshes(parts,frame){
  return {meshes,min:box.min.toArray(),max:box.max.toArray()}
 }
 
-function Preview({pair}){
+function Preview({pair,viewpoint,initial}){
  const host=useRef(),view=useRef()
  useEffect(()=>{
   const el=host.current,scene=new T.Scene(),renderer=new T.WebGLRenderer({antialias:true})
@@ -58,9 +59,14 @@ function Preview({pair}){
    camera.updateProjectionMatrix();controls.update();draw()
   }
   view.current=zoom
+  viewpoint.current={read:()=>({eye:camera.position.toArray(),target:controls.target.toArray()}),restore:s=>{
+    camera.position.fromArray(s.eye);controls.target.fromArray(s.target);controls.update();draw()
+  }}
+  let started=false
   const resize=new ResizeObserver(()=>{
    if(!el.clientHeight||!el.clientWidth)return
-   renderer.setSize(el.clientWidth,el.clientHeight);camera.aspect=el.clientWidth/el.clientHeight;zoom(false)
+   renderer.setSize(el.clientWidth,el.clientHeight);camera.aspect=el.clientWidth/el.clientHeight;camera.updateProjectionMatrix()
+   if(!started){started=true;zoom(false);if(initial)viewpoint.current.restore(initial)}else draw()
   })
   resize.observe(el);controls.addEventListener('change',draw)
   return ()=>{resize.disconnect();controls.dispose();resources.forEach(x=>x.dispose());renderer.dispose();renderer.domElement.remove()}
@@ -76,9 +82,30 @@ function csv(result){
  const url=URL.createObjectURL(new Blob(['\uFEFF'+rows.map(r=>r.map(quote).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'}))
  const a=document.createElement('a');a.download='BIM-Link-Clashes.csv';a.href=url;a.click();setTimeout(()=>URL.revokeObjectURL(url),5000)
 }
-export default function Clashes({models,versions,frags,close}){
+export default function Clashes({models,versions,frags,close,project,me,token,focus}){
  const [files]=useState(()=>models.map(f=>({...f,version:versions.current[f.id],model:frags.current.list.get('file-'+f.id)})))
  const [catalog,setCatalog]=useState(null),[scope,configure]=useState({first:'',second:'',a:'',b:'',min:'0'}),[busy,wait]=useState('Reading model categories…'),[result,save]=useState(null),[query,search]=useState(''),[choice,pick]=useState(null),[error,fail]=useState('')
+ const [info,link]=useState(null),[notice,say]=useState(''),[posting,post]=useState(false),[verification,verify]=useState('')
+ const viewpoint=useRef(),automatic=useRef(false)
+ async function send(cmd){
+  post(true);say('')
+  try{
+   const x=await issueRequest(project,token,cmd)
+   link(x);say(cmd?.op==='create'?'Issue, viewpoint and linked task saved.':cmd?'Issue updated.':'')
+  }catch(e){say(e.message)}
+  finally{post(false)}
+ }
+ useEffect(()=>{send()},[])
+ const available=info?.issues.filter(i=>i.pair.every(a=>files.some(f=>f.id===a.file)))||[]
+ useEffect(()=>{
+  if(!automatic.current&&catalog&&info&&!busy){
+   automatic.current=true
+   const item=available.find(i=>i.id===focus)
+   if(item)run(item)
+   else if(focus)say('Issue unavailable for the loaded models.')
+   else if(available.some(i=>i.pair.some(a=>files.some(f=>f.id===a.file&&+f.version!==a.version))))run()
+  }
+ },[catalog,info,busy])
  const job=useRef(null),dialog=useRef()
  function cancel(){job.current?.worker?.terminate();job.current=null;wait('')}
  useEffect(()=>{
@@ -93,7 +120,7 @@ export default function Clashes({models,versions,frags,close}){
   })).then(x=>{if(live)setCatalog(x)}).catch(()=>{if(live)fail('Cannot read the loaded models. Reopen the federation.')}).finally(()=>{if(live)wait('')})
   return ()=>{live=false;job.current?.worker?.terminate();job.current=null;node.close()}
  },[])
- function update(v){configure({...scope,...v});save(null);pick(null);fail('');search('')}
+ function update(v){verify("");configure({...scope,...v});save(null);pick(null);fail('');search('')}
  const pairMode=!!scope.first
  function inputs(k,category,label){
   const file=catalog?.find(f=>String(f.id)===scope[k])
@@ -104,16 +131,26 @@ export default function Clashes({models,versions,frags,close}){
   }}>{k==='first'&&<option value="">All model pairs</option>}{files.filter(f=>k==='first'||String(f.id)!==scope.first).map(f=><option key={f.id} value={f.id}>{modelLabel(f)}</option>)}</select></label>
   {file&&<label>Category {label.slice(-1)}<select value={scope[category]} onChange={e=>update({[category]:e.target.value})}><option value="">All physical categories</option>{file.categories.map(c=><option key={c}>{c}</option>)}</select></label>}</>
  }
- async function run(){
+ async function run(focusIssue){
+  verify('');say('')
+  const settings=focusIssue?{first:String(focusIssue.pair[0].file),second:String(focusIssue.pair[1].file),a:'',b:'',min:'0'}:scope
+  if(focusIssue)configure(settings)
   const current={};job.current=current;fail('');save(null);pick(null);search('');wait('Preparing geometry…')
   const rows=[],lookup=new Map(),missing=[]
   let floats=0
   try{
    for(const f of catalog){
-    const side=!pairMode?0:String(f.id)===scope.first?1:String(f.id)===scope.second?2:-1
+    const side=!settings.first?0:String(f.id)===settings.first?1:String(f.id)===settings.second?2:-1
     if(side<0)continue
-    const category=side===1?scope.a:scope.b
-    const list=f.elements.filter(r=>!category||category===r.category)
+    const category=side===1?settings.a:settings.b
+    let list=f.elements.filter(r=>!category||category===r.category)
+    if(focusIssue){
+     const ref=focusIssue.pair.find(x=>x.file===f.id)
+     const ids=await f.model.getLocalIdsByGuids([ref.guid])
+     if(job.current!==current)return
+     list=list.filter(r=>r.id===ids[0])
+     if(list.length!==1)throw Error('Element missing in '+f.name+'. Manual review needed. Task unchanged.')
+    }
     if(!list.length)throw Error('No physical geometry for '+f.name)
     if(list.length+rows.length>15000)throw Error('Select fewer than 15,000 elements.')
     f.model.object.updateWorldMatrix(true,false)
@@ -129,6 +166,7 @@ export default function Clashes({models,versions,frags,close}){
       if(!geometry.meshes.length){missing.push(f.name+' / '+name);return}
       for(const m of geometry.meshes)floats+=m.points.length
       if(floats>18000000)throw Error('Geometry limit reached. Select fewer categories.')
+      if(focusIssue&&guids[j]!==focusIssue.pair.find(a=>a.file===f.id).guid)throw Error('Identity changed. Review required.')
       const row={key,id,file:f.id,side,model:modelLabel(f),name,category,guid:guids[j],...geometry}
       lookup.set(key,row);rows.push(row)
      })
@@ -146,18 +184,35 @@ export default function Clashes({models,versions,frags,close}){
     const o=data.output,hits=o.hits.map((h,i)=>({...h,number:i+1,left:lookup.get(h.a),right:lookup.get(h.b)}))
     save({...o,hits,count:rows.length,missing:[...missing,...o.errors.map(k=>lookup.get(k).model+' / '+lookup.get(k).name+' · '+(o.reason[k]||'Boolean operation failed'))]})
     pick(hits[0]?.number)
+    if(focusIssue){
+     const state=o.skipped||missing.length?'Unchecked':hits.length?'Still intersecting':'No overlap detected · confirm before closing the task'
+     verify(focusIssue.title+' · '+state+' · '+rows.map(x=>x.model).join(' / '))
+    }else if(!settings.first&&Number(settings.min)===0&&available.length){
+     const states=available.map(i=>{
+      const pair=i.pair.map(a=>rows.filter(x=>x.file===a.file&&x.guid===a.guid))
+      const status=hits.some(h=>samePair(i,h))?'Still intersecting':pair.some(a=>a.length!==1||o.errors.includes(a[0].key))?'Review needed':'No overlap detected'
+      return i.title+' · '+status
+     })
+     verify(states.join('  /  '))
+    }
    }
-   worker.postMessage({rows,minimum:Number(scope.min)})
+   worker.postMessage({rows,minimum:Number(settings.min)})
   }catch(e){if(job.current===current){fail(e.message);cancel()}}
  }
  const filtered=useMemo(()=>result?.hits.filter(h=>[h.left,h.right].some(r=>[r.model,r.category,r.name,r.guid].join(' ').toLowerCase().includes(query.trim().toLowerCase())))||[],[query,result])
  const selected=filtered.find(x=>x.number===choice)||filtered[0]
+ const issue=selected&&available.find(i=>samePair(i,selected))
  return createPortal(<dialog ref={dialog} className="clDialog" aria-label="Clash detection" onCancel={close}>
  <div className="clBar"><h2>Clash detection</h2><span>Hard clashes · Published geometry</span><button onClick={close}>Back to federation</button></div>
  <fieldset disabled={!!busy} className="clBar">
  {inputs('first','a','Model A')}{pairMode&&inputs('second','b','Model B')}
  <label>Minimum overlap (cm³)<input type="number" min="0" step="any" value={scope.min} onChange={e=>update({min:e.target.value})}/></label>
- <button className="clRun" onClick={run} disabled={!catalog||!scope.min||!Number.isFinite(+scope.min)||+scope.min<0}>Run check</button></fieldset>
+ <button className="clRun" onClick={()=>run()} disabled={!catalog||!scope.min||!Number.isFinite(+scope.min)||+scope.min<0}>Run check</button></fieldset>
+ <div className="clBar">
+ <select aria-label="Saved 3D issues" value="" disabled={posting||!!busy||!catalog} onChange={e=>{const i=available.find(x=>x.id===e.target.value);if(i)run(i)}}>
+ <option disabled value="">3D Issues ({available.length}) · Check loaded versions</option>{available.map(i=><option key={i.id} value={i.id}>{i.title} · {i.accepted?'Accepted':i.taskStatus}</option>)}</select>
+ <button disabled={posting||!!busy} onClick={()=>send()}>Refresh issues</button>
+ <span role="status">{notice||verification}</span></div>
  {error&&<p role="alert">{error}</p>}
  {busy&&<div className="clBar" role="status">{busy}{catalog&&<button onClick={cancel}>Cancel check</button>}</div>}
  {!result&&!busy&&catalog&&<div className="clIntro"><h3>Models in scope</h3>
@@ -172,8 +227,9 @@ export default function Clashes({models,versions,frags,close}){
  <tbody>{filtered.map(h=><tr key={h.number} onClick={()=>pick(h.number)} aria-selected={selected===h}><td><button aria-label={'Clash '+h.number}>{h.number}</button></td>
  {[h.left,h.right].map(r=><td key={r.key}>{r.name}<small>{r.model}</small></td>)}<td>{fmt(h.volume)}</td></tr>)}</tbody></table></div>
  <div className="clReview"><div className="clBar"><b>Clash {selected.number}</b><strong>Overlap · {fmt(selected.volume)} cm³</strong></div>
- <Preview pair={selected}/>
+ <Preview pair={selected} viewpoint={viewpoint} initial={issue?.camera}/>
  {[selected.left,selected.right].map((r,i)=><div key={r.key} className={'clItem cl'+i}><b>{r.model}</b> · {describe(r)}<small>IFC GUID · {r.guid||'Unavailable'} · Local ID {r.id}</small></div>)}
+ {info&&<IssueActions key={selected.a+"|"+selected.b} pair={selected} files={files} info={info} me={me} issue={issue} send={send} view={viewpoint} busy={posting}/>}
  </div></div>:<div className="clIntro">{query?'No matches':result.missing.length?'No confirmed clashes. Review unchecked geometry.':'No solid overlap above the threshold.'}</div>}</>}
  </dialog>,document.body)
 }
