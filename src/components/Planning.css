@@ -1,0 +1,32 @@
+.planning{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;color:#193650;font:14px/1.5 system-ui}
+.planning .plBox,.planning .plMetrics>div,.planning fieldset{padding:18px;background:white;border:1px solid #dae3ed;border-radius:12px;min-width:0}
+.planning h3,.planning legend{font-weight:650;font-size:16px}
+.planning small{display:block;color:#546a82;margin-top:4px}
+.planning button:not(.plRow),.planning input,.planning select{border:1px solid #c5d2e1;border-radius:7px;padding:7px 10px;background:white;color:inherit;max-width:100%}
+.planning button{cursor:pointer}
+.planning button:hover,.planning button[aria-pressed=true]{background:#eaf4ff}
+.planning button.primary{background:#13558e;color:white}
+.plActions,.plHours,.plMetrics{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+.plHours{padding:9px 0;border-bottom:1px solid #e7edf4}
+.plActions>:first-child,.plHours strong{margin-right:auto}
+.plMetrics>div{flex:1 1 120px;color:#49637c}
+.plMetrics strong{display:block;font-size:24px;color:#173751}
+.plEdit{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr));gap:14px}
+.plEdit label{display:grid;gap:5px;min-width:0}
+.plEdit .plActions{grid-column:1/-1}
+.plScroll{overflow:auto;margin:14px 0}
+.plChart{min-width:920px}
+.plRow{display:grid;grid-template-columns:23% 11% 12% 7% 47%;text-align:left;align-items:center;width:100%;border-bottom:1px solid #e1e9f2;font-size:13px;overflow-wrap:anywhere}
+.plRow>span,.plRow>strong{padding:10px 6px}
+.plPhase{background:#f4f8fb}
+.plHead{background:#163c61;color:white;font-size:11px}
+.plTicks{display:flex;text-align:center}
+.plTicks span{flex:1}
+.plLane{position:relative;height:100%;min-height:40px;background:linear-gradient(to right,#dbe6ef 1px,transparent 1px) 0 0/calc(100% / var(--cols)) 100%}
+.plLane>span,.plLane i{position:absolute;top:50%;transform:translateY(-50%);height:16px;border-radius:4px;background:#9ec9ef;overflow:hidden;min-width:3px}
+.plLane .diamond{transform:translate(-50%,-50%) rotate(45deg);border-radius:2px;background:#855ab0;height:12px}
+.plLane .phase{height:6px;background:#213f60}
+.plLane .late{background:#f5b59b}
+.plLane b{display:block;height:100%;background:#138570}
+.plLane i{height:100%;width:1px;min-width:1px;background:#d97122;z-index:1}
+.planning .plRed,.planning [role=alert],.planning button.plRed{color:#aa391b}
