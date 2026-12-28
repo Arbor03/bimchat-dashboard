@@ -1,3 +1,4 @@
+import Federation from '../components/Federation'
 import SceneViews from '../components/SceneViews'
 import Icon from '../components/Icon'
 import ElementHover from '../components/ElementHover'
@@ -822,7 +823,7 @@ function AnnotateModal({ imageUrl, onCancel, onSend }) {
 
 import ModelHistory from '../components/ModelHistory'
 export default function Viewer(props){
-  const [state,set]=useState({chosen:{},epoch:0})
+  const [state,set]=useState(()=>({chosen:Object.fromEntries(props.files.filter(x=>x.version).map(x=>[x.id,x.version])),epoch:0}))
   return <Workspace key={state.epoch} {...props} chosen={state.chosen} change={chosen=>set({chosen,epoch:state.epoch+1})}/>
 }
 function Workspace({chosen,change,
@@ -835,6 +836,24 @@ function Workspace({chosen,change,
   const modelList = Array.isArray(files) ? files : []
   const filesKey = modelList.map(m => m.id).join(',')
   const multi = modelList.length > 1
+  const [retryScene,retryFailed]=useState(0)
+  const [federating,federate]=useState(false)
+  const [hidden,setHidden]=useState(()=>modelList.filter(f=>f.hidden).map(f=>f.id))
+  const hiddenRef=useRef(hidden)
+  function display(ids){
+    hiddenRef.current=ids
+    setHidden(ids)
+    for(const [key,m] of fragsRef.current?.list||[]){
+      m.object.visible=!ids.includes(fileIdOfModelId(key))
+    }
+    if(ids.includes(activeFileIdRef.current))setActiveFileId(null)
+    clearModelBox();setSelectedModel(null);setSelected(null)
+    fragsRef.current?.resetHighlight().then(()=>fragsRef.current?.core.update(true)).catch(()=>{})
+  }
+  function enter(id){
+    if(hiddenRef.current.includes(id))display(hiddenRef.current.filter(x=>x!==id))
+    setActiveFileId(id)
+  }
 
   const containerRef = useRef(null)
   const componentsRef = useRef(null)
@@ -1007,13 +1026,14 @@ function Workspace({chosen,change,
   }, [regionMode])
 
   // ---------- camera fit over all loaded models ----------
-  const fitToLoaded = async () => {
+  const fitToLoaded = async (only) => {
     const world = worldRef.current
     const fragments = fragsRef.current
     if (!world || !fragments) return
     try {
       const box = new THREE.Box3()
-      for (const [, model] of fragments.list) {
+      for (const [mid, model] of fragments.list) {
+        if(!model.object.visible||(only!=null&&fileIdOfModelId(mid)!==only))continue
         model.object.updateWorldMatrix(true, false)
         box.union(model.box)
       }
@@ -1169,6 +1189,7 @@ function Workspace({chosen,change,
 
         const fragments = components.get(OBC.FragmentsManager)
         fragments.init(fragmentsWorker)
+        fragments.core.settings.autoCoordinate=true
         fragsRef.current = fragments
         worldRef.current = world
 
@@ -1180,6 +1201,11 @@ function Workspace({chosen,change,
         // add a model to the scene as soon as it is loaded
         fragments.list.onItemSet.add(({ value: model }) => {
           model.useCamera(world.camera.three)
+          // Hidden models must not intercept element picking or snapping.
+          for(const method of ['raycast','raycastWithSnapping','raycastAll']){
+            const cast=model[method]?.bind(model)
+            if(cast)model[method]=(...args)=>model.object.visible?cast(...args):Promise.resolve(method==='raycast'?null:[])
+          }
           world.scene.three.add(model.object)
           fragments.core.update(true)
         })
@@ -1414,7 +1440,9 @@ function Workspace({chosen,change,
           if (!desired.has(modelId)) {
             try {
               const m = fragments.list.get(modelId)
-              if (m?.object) world.scene.three.remove(m.object)
+              if (m?.object) {setModelDimmed(modelId,false);world.scene.three.remove(m.object)}
+              const id=fileIdOfModelId(modelId)
+              delete versions.current[id];delete publications.current[id]
               await fragments.core.disposeModel(modelId)
             } catch (e) { console.warn('dispose failed', modelId, e) }
             loaded.delete(modelId)
@@ -1422,7 +1450,7 @@ function Workspace({chosen,change,
           }
         }
 
-        const wasEmpty = loaded.size === 0
+
         let addedAny = false
         let anyPending = false
         const statusUpdates = {}
@@ -1430,6 +1458,7 @@ function Workspace({chosen,change,
         for (const f of want) {
           const modelId = `file-${f.id}`
           if (loaded.has(modelId)) { statusUpdates[f.id] = 'ready'; continue }
+          if(!cancelled)setModelStatus(prev=>({...prev,[f.id]:"pending"}))
           try {
             const st = await axios.get(`${API}/web-export/${f.id}/status`, { headers })
             if (cancelled) return
@@ -1451,11 +1480,16 @@ function Workspace({chosen,change,
             const buffer = await resp.arrayBuffer()
             if (cancelled) return
             await fragments.core.load(buffer, { modelId })
+            const loadedModel=fragments.list.get(modelId)
+            if(!loadedModel)throw Error('Model unavailable')
+            loadedModel.object.visible=!hiddenRef.current.includes(f.id)
+            loadedModel.object.updateWorldMatrix(true,false)
             versions.current[f.id]=version
             publications.current[f.id]=chosen[f.id]&&version!==st.data.version?'v'+version:st.data.ifcUploadedAt
             loaded.add(modelId)
             modelIdToFileIdRef.current[modelId] = f.id
             statusUpdates[f.id] = 'ready'
+            if(!cancelled)setModelStatus(prev=>({...prev,[f.id]:"ready"}))
             addedAny = true
           } catch (e) {
             console.warn('load failed', f.id, e)
@@ -1471,7 +1505,8 @@ function Workspace({chosen,change,
         setTimeout(() => { if (!cancelled) applyDim(activeFileIdRef.current) }, 400)
         setModelStatus(prev => ({ ...prev, ...statusUpdates }))
 
-        if (wasEmpty && addedAny) await fitToLoaded()
+        if(loaded.size&&![...fragments.list.values()].some(m=>m.object.visible))display([])
+        if(addedAny)await fitToLoaded()
         setFirstSync(true)
 
         if (anyPending && !cancelled) retry = setTimeout(sync, 4000)
@@ -1487,13 +1522,15 @@ function Workspace({chosen,change,
 
     sync()
     return () => { cancelled = true; if (retry) clearTimeout(retry) }
-  }, [worldReady, filesKey])
+  }, [worldReady, filesKey,retryScene])
 
   // keep active model valid as `files` changes
   const prevCountRef = useRef(modelList.length)
   useEffect(() => {
     const ids = modelList.map(f => f.id)
     const prevCount = prevCountRef.current
+    const retained=hiddenRef.current.filter(id=>ids.includes(id))
+    if(retained.length!==hiddenRef.current.length||retained.length===ids.length)display(retained.length===ids.length?[]:retained)
     setActiveFileId(prev => {
       // the active model was removed
       if (prev != null && !ids.includes(prev)) return ids.length === 1 ? ids[0] : null
@@ -2213,9 +2250,10 @@ function Workspace({chosen,change,
         )}
         <div className="bc-actions">
           <ModelHistory models={modelList} token={token} chosen={chosen} change={change} loaded={versions} status={modelStatus}/>
-          <SceneViews pinned={chosen} key={filesKey} world={worldRef} models={modelList} token={token} identity={JSON.stringify([userEmail,projectId,modelList.map(x=>x.id).sort()])} active={activeFileId} activate={setActiveFileId} loaded={publications} status={modelStatus} reload={Object.keys(chosen).length?()=>change({}):onReload}/>
-          <details className="bc-scene-models">
-            <summary className="bc-button">Models in this view ({modelList.length})<Icon name="down" size={15} /></summary>
+          <SceneViews pinned={chosen} key={filesKey} world={worldRef} models={modelList} token={token} identity={JSON.stringify([userEmail,projectId,modelList.map(x=>x.id).sort()])} active={activeFileId} activate={enter} loaded={publications} status={modelStatus} reload={Object.keys(chosen).length?()=>change({}):onReload}/>
+          <button className="bc-button" onClick={()=>federate(!federating)}>Federation</button>
+          <details className="bc-scene-models" onToggle={e=>{if(e.currentTarget.open)federate(false)}}>
+            <summary className="bc-button">Models ({modelList.length})<Icon name="down" size={15} /></summary>
             {modelControls}
           </details>
           <button className="bc-button" onClick={onClose}><Icon name="left" size={16} />Model selection</button>
@@ -2225,6 +2263,7 @@ function Workspace({chosen,change,
         {/* 3D viewport */}
         <div className="bc-viewport">
           <div ref={containerRef} className="absolute inset-0" />
+          {federating&&<Federation identity={[userEmail,projectId]} models={modelList} retry={()=>retryFailed(x=>x+1)} versions={versions} status={modelStatus} hidden={hidden} display={display} active={activeFileId} activate={enter} fit={fitToLoaded} frags={fragsRef} close={()=>federate(false)}/>}
           {!overlayVisible && !clipMode && !regionMode && !contextMenu && !annotUrl && (
             <ElementHover canvas={containerRef.current} world={worldRef.current} caster={casterRef.current}
               files={modelList} activeFileId={activeFileId} selected={selected} />
@@ -2373,7 +2412,7 @@ function Workspace({chosen,change,
             </>
           )}
 
-          {!overlayVisible && failedModels.length > 0 && <div role="alert" className="bc-scene-error">Could not load {failedModels.map(file => file.name).join(', ')}.</div>}
+          {!overlayVisible && failedModels.length > 0 && <div role="alert" className="bc-scene-error">Could not load {failedModels.map(file => file.name).join(', ')}. <button onClick={()=>retryFailed(x=>x+1)}>Retry failed models</button></div>}
           {!overlayVisible && !selected && modelList.some(file => modelStatus[file.id] === 'ready') && (
             <div className="absolute bottom-4 left-1/2 -translate-x-1/2 bg-black/60 text-white text-xs px-3 py-1.5 rounded-full">
               {multi ? 'Click an element to select · double-click a model to enter it' : 'Click an element to select it'}

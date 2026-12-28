@@ -1,3 +1,4 @@
+import {SavedSets} from '../components/Federation'
 import Invitations from '../components/Invitations'
 import Quantities from '../components/Quantities'
 import Warnings from '../components/Warnings'
@@ -738,6 +739,7 @@ export default function Dashboard({ token, onLogout }) {
           <main className="bc-main" inert={viewerFiles || mobileNav ? true : undefined}>
             <div className="bc-page-heading"><div><h1>{pages[activeTab]?.[0]}</h1><p>{pages[activeTab]?.[1]}</p></div></div>
             {activeTab === 'archive' && <ProjectArchive key={openedProject.id} projectId={openedProject.id} token={token} onModels={() => { setSelectedFile(null); navigate('files') }} />}
+            {activeTab === 'models' && !viewerFiles && <SavedSets key={"federations-"+openedProject.id} identity={[userEmail,openedProject.id]} files={openedProject.files||[]} open={setViewerFiles}/>}
             {activeTab === 'models' && <ModelBrowser key={openedProject.id} files={openedProject.files || []} folders={folders} selected={federatedSel} onToggle={toggleFederated} onSelect={setFederatedSel} onClear={clearFederated} onOpen={openFederated} onOpenOne={open3D} onManage={() => { setSelectedFile(null); navigate('files') }} />}
             {activeTab === 'quantities' && <Quantities key={openedProject.id} projectId={openedProject.id} token={token} go3d={(id,element)=>{const f=openedProject.files?.find(x=>x.id===id);if(!isOnWeb(f))return false;setViewerFiles([{id,name:f.file_name,quantityElement:element}]);return true}} />}
             {activeTab === 'warnings' && <Warnings key={openedProject.id} projectId={openedProject.id} token={token} />}
